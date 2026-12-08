@@ -30,6 +30,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.secretarrow.flgo.BuildConfig
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiProviderType
+import com.secretarrow.flgo.core.data.model.ThemeMode
 import com.secretarrow.flgo.core.designsystem.BannerSeverity
 import com.secretarrow.flgo.core.designsystem.FlButton
 import com.secretarrow.flgo.core.designsystem.FlOutlinedButton
@@ -93,6 +97,27 @@ fun SettingsScreen(nav: Nav) {
                 severity = BannerSeverity.Error,
                 action = { FlTextButton("Dismiss", onClick = viewModel::clearError) },
             )
+        }
+
+        SectionHeader(title = "Theme", subtitle = "Dark is the FL default; System follows your device")
+        SingleChoiceSegmentedButtonRow(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+        ) {
+            listOf(
+                ThemeMode.System to "System",
+                ThemeMode.Dark to "Dark",
+                ThemeMode.Light to "Light",
+            ).forEachIndexed { index, (mode, label) ->
+                SegmentedButton(
+                    selected = state.settings.themeMode == mode,
+                    onClick = { viewModel.setThemeMode(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
+                    label = { Text(text = label) },
+                )
+            }
         }
 
         SectionHeader(
@@ -247,6 +272,45 @@ fun SettingsScreen(nav: Nav) {
                 }
             },
         )
+        ToggleRow(
+            title = "Faucet ready alerts",
+            subtitle = "Fires when the active wallet can claim again",
+            checked = notifications.faucetReadyAlerts,
+            onCheckedChange = { enabled ->
+                if (enabled) {
+                    requireNotifPermission { viewModel.setFaucetReadyAlerts(true) }
+                } else {
+                    viewModel.setFaucetReadyAlerts(false)
+                }
+            },
+        )
+        ToggleRow(
+            title = "Announcement alerts",
+            subtitle = "Docs changes, releases and faucet pool events",
+            checked = notifications.announcementAlerts,
+            onCheckedChange = { enabled ->
+                if (enabled) {
+                    requireNotifPermission { viewModel.setAnnouncementAlerts(true) }
+                } else {
+                    viewModel.setAnnouncementAlerts(false)
+                }
+            },
+        )
+        ToggleRow(
+            title = "Auto-claim faucet grants",
+            subtitle = "The app claims for the active wallet when eligible",
+            checked = notifications.autoClaimEnabled,
+            onCheckedChange = viewModel::setAutoClaim,
+        )
+        if (notifications.autoClaimEnabled) {
+            InlineBanner(
+                text =
+                    "The app will claim for the ACTIVE wallet when eligible. Never for " +
+                        "captcha-gated pools. Respects quiet hours and daily IP caps.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                severity = BannerSeverity.Warning,
+            )
+        }
         ToggleRow(
             title = "Quiet hours",
             subtitle = "No notifications during the quiet window; jobs still run",

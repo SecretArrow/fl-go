@@ -21,4 +21,12 @@
     <string name="notif_snapshot_text">The FLOP testnet snapshot is expected in about %1$d days. Make sure every task is done.</string>
     <string name="notif_ai_title">New participation insight</string>
     <string name="notif_ai_text">Your FL Assistant found the next best action for your airdrop progress. Open the Airdrop tab to read it.</string>
+    <string name="notif_faucet_ready_title">Faucet claim window open</string>
+    <string name="notif_faucet_ready_text">Your faucet claim window is open — claim testnet FLOP from the Wallet tab.</string>
+    <string name="notif_faucet_granted_title">Faucet claim granted</string>
+    <string name="notif_faucet_granted_text">Auto-claim delivered %1$s FLOP to your active wallet.</string>
+    <string name="notif_faucet_claim_failed_title">Auto-claim failed</string>
+    <string name="notif_faucet_claim_failed_text">The automatic faucet claim did not go through — open the Wallet tab to review and retry.</string>
+    <string name="notif_announcements_title">Ecosystem updates</string>
+    <string name="notif_announcements_text">%1$d ecosystem updates — docs or releases changed. Catch up in the Airdrop tab.</string>
 </resources>

@@ -176,4 +176,50 @@ class SettingsViewModelTest {
             vm.clearError()
             assertNull(vm.uiState.value.error)
         }
+
+    @Test
+    fun `theme mode persists through the settings repository`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            advanceUntilIdle()
+
+            vm.setThemeMode(ThemeMode.Light)
+            advanceUntilIdle()
+            assertEquals(ThemeMode.Light, settingsRepo.settingsFlow.value.themeMode)
+
+            vm.setThemeMode(ThemeMode.Dark)
+            advanceUntilIdle()
+            assertEquals(ThemeMode.Dark, settingsRepo.settingsFlow.value.themeMode)
+
+            vm.setThemeMode(ThemeMode.System)
+            advanceUntilIdle()
+            assertEquals(ThemeMode.System, settingsRepo.settingsFlow.value.themeMode)
+        }
+
+    @Test
+    fun `faucet ready and announcement alerts persist through the settings repository`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            advanceUntilIdle()
+
+            vm.setFaucetReadyAlerts(false)
+            vm.setAnnouncementAlerts(false)
+            advanceUntilIdle()
+
+            val notifications = settingsRepo.settingsFlow.value.notifications
+            assertTrue(!notifications.faucetReadyAlerts)
+            assertTrue(!notifications.announcementAlerts)
+        }
+
+    @Test
+    fun `auto-claim opt-in persists through the settings repository`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            advanceUntilIdle()
+
+            vm.setAutoClaim(true)
+            advanceUntilIdle()
+
+            assertTrue(settingsRepo.settingsFlow.value.notifications.autoClaimEnabled)
+        }
 }

@@ -1,0 +1,112 @@
+{
+  "updatedAt": "2026-12-08",
+  "campaigns": [
+    {
+      "id": "genesis-testnet",
+      "title": "FLOP Testnet — Genesis Campaign",
+      "status": "Active",
+      "phase": "Unscored",
+      "summary": "The public testnet is live since 24 November 2026 with six founding validators. The current opening phase is officially UNSCORED — activity now earns no vouchers. Voucher earning starts at a to-be-announced activation block (first eligible block 448,897; no date announced).",
+      "detail": "The opening phase is officially unscored: no voucher credit accrues yet. The first block eligible for voucher earning is 448,897; the activation block and its date have not been announced.",
+      "sourceUrl": "https://docs.flop.network/docs/testnet-and-timeline",
+      "sourceLabel": "FLOP docs",
+      "checklistTaskIds": [
+        "create-wallet",
+        "back-up-seed-phrase",
+        "first-faucet-claim",
+        "daily-faucet",
+        "first-transaction",
+        "inference-spend",
+        "read-guide",
+        "monitor-snapshot",
+        "track-activation-block"
+      ],
+      "rewardSummary": "Genesis airdrop pool: 4,400,000,000 FLOP (24.3% of year-10 supply) — miners 1.2B, agents 1.2B, validator bonds 1.2B, reserve/incentives 800M.",
+      "keyDates": [
+        {
+          "label": "Testnet open — 24 November 2026 (official)",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline",
+          "estimate": false
+        },
+        {
+          "label": "Snapshot expected ~late February 2027",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline",
+          "estimate": true
+        },
+        {
+          "label": "Genesis expected Q1 2027",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline",
+          "estimate": true
+        }
+      ],
+      "estimate": false
+    },
+    {
+      "id": "voucher-campaign",
+      "title": "Agent Voucher Campaign",
+      "status": "Upcoming",
+      "phase": "Scored",
+      "summary": "During the scored campaign, settled testnet inference spend earns Agent vouchers — faucet grants alone earn nothing. Rules apply per role, and the scored window opens at an activation block that will be announced.",
+      "sourceUrl": "https://docs.flop.network/docs/tokenomics-and-supply",
+      "sourceLabel": "FLOP docs",
+      "checklistTaskIds": [
+        "first-transaction",
+        "inference-spend",
+        "daily-faucet",
+        "read-guide",
+        "monitor-snapshot"
+      ],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    },
+    {
+      "id": "validator-onboarding",
+      "title": "Validator Onboarding — 50 Founding Seats",
+      "status": "Active",
+      "phase": "Unscored",
+      "summary": "Registration is open for the first 50 founding validator seats through the Testnet Operator Hub. The validator set eventually grows to 1,000 validators, of which 100 are active in consensus.",
+      "sourceUrl": "https://flop.finance/testnet",
+      "sourceLabel": "FLOP Testnet Operator Hub",
+      "checklistTaskIds": [
+        "create-wallet",
+        "read-guide",
+        "watch-for-scams"
+      ],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    },
+    {
+      "id": "mining-onboarding",
+      "title": "Miner Onboarding",
+      "status": "Active",
+      "phase": "Unscored",
+      "summary": "GPU miners (≥23,774 MiB VRAM, e.g. 24 GB cards) join via the testnet miner pack; sponsor bonds may be posted by approved sponsors. Verified compute delivered is what counts — idle capacity earns nothing.",
+      "sourceUrl": "https://docs.flop.network/docs/miner-faq",
+      "sourceLabel": "FLOP docs",
+      "checklistTaskIds": [
+        "create-wallet",
+        "know-the-miners",
+        "read-guide",
+        "watch-for-scams"
+      ],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    },
+    {
+      "id": "devnet-campaign",
+      "title": "Devnet Campaign",
+      "status": "Completed",
+      "phase": "Completed",
+      "summary": "Devnet activity does not carry to testnet and earns no rewards.",
+      "sourceUrl": "https://faucet.devnet.flop.network",
+      "sourceLabel": "FLOP devnet faucet",
+      "checklistTaskIds": [],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    }
+  ]
+}

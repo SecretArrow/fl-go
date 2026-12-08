@@ -1,19 +1,30 @@
 package com.secretarrow.flgo.core.data.repo
 
+import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import com.secretarrow.flgo.core.FlCoreException
 import com.secretarrow.flgo.core.crypto.CryptoVault
-import com.secretarrow.flgo.testing.FakeActivityEventDao
+import com.secretarrow.flgo.core.data.db.ActivityEventDao
+import com.secretarrow.flgo.core.data.db.FlDatabase
+import com.secretarrow.flgo.core.data.db.WalletAccountEntity
+import com.secretarrow.flgo.core.data.db.WalletDao
+import com.secretarrow.flgo.core.data.db.WalletSecretEntity
 import com.secretarrow.flgo.testing.FakeCryptoVault
 import com.secretarrow.flgo.testing.FakeFlCoreBridge
 import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
 import com.secretarrow.flgo.testing.newTestDataStore
 import com.secretarrow.flgo.testing.testBalance
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,26 +33,41 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+/**
+ * [WalletRepositoryImpl] against a REAL in-memory Room database (wallet +
+ * activity tables in one `FlDatabase`), a deterministic fake vault and a fake
+ * core bridge — no Android Keystore, no network, no JNI.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class WalletRepositoryImplTest {
     private lateinit var bridge: FakeFlCoreBridge
     private lateinit var vault: CryptoVault
+    private lateinit var db: FlDatabase
+    private lateinit var walletDao: WalletDao
+    private lateinit var activityDao: ActivityEventDao
     private lateinit var dataStore: DataStore<Preferences>
-    private lateinit var activityDao: FakeActivityEventDao
     private lateinit var repo: WalletRepositoryImpl
 
     @Before
     fun setUp() {
         bridge = FakeFlCoreBridge()
         vault = FakeCryptoVault()
-        dataStore = newTestDataStore("wallet")
-        activityDao = FakeActivityEventDao()
-        repo = WalletRepositoryImpl(bridge, vault, dataStore, activityDao)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, FlDatabase::class.java).allowMainThreadQueries().build()
+        walletDao = db.walletDao()
+        activityDao = db.activityEventDao()
+        dataStore = newTestDataStore("wallet-room")
+        repo = WalletRepositoryImpl(walletDao, bridge, vault, dataStore, activityDao)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
     }
 
     @Test
-    fun `createWallet generates a phrase, imports the address and activates the account`() =
+    fun `createWallet stores a Room row with an encrypted seed and activates it`() =
         runTest {
             val account = repo.createWallet("Main", 12)
 
@@ -49,28 +75,30 @@ class WalletRepositoryImplTest {
             assertEquals(listOf(TEST_MNEMONIC_12), bridge.importWalletCalls)
             assertEquals("Main", account.name)
             assertEquals(bridge.importWalletAddress, account.address)
+            assertEquals(12, account.mnemonicWordCount)
+            assertEquals(64, account.publicKeyHex.length)
+            assertEquals(0, account.orderIndex)
             assertEquals(account, repo.activeAccount.first())
-            assertEquals(1, repo.accounts.first().size)
+            assertEquals(1, repo.walletCount())
+            assertEquals(listOf(account), repo.accounts.first())
+            assertNotNull(walletDao.get(account.id))
+            assertNotNull(walletDao.getSecret(account.id))
+            assertEquals(1, activityDao.observeRecent().first().count { it.kind == ActivityKinds.WALLET_CREATED })
         }
 
     @Test
     fun `createWallet defaults the name to the next account number`() =
         runTest {
-            val account = repo.createWallet("  ", 12)
-
-            assertEquals("Account 1", account.name)
+            assertEquals("Account 1", repo.createWallet("  ", 12).name)
         }
 
     @Test
     fun `the seed phrase is stored encrypted and revealMnemonic round-trips it`() =
         runTest {
             val account = repo.createWallet("Main", 12)
+            val seedBlob = walletDao.getSecret(account.id)!!.seedBlob
 
-            val rawPrefs = dataStore.data.first().asMap()
-            val seedEntry = rawPrefs.entries.first { it.key.name.startsWith("seed_") }
-            val storedSeed = seedEntry.value as String
-
-            assertFalse("seed must not be stored in plain text", storedSeed.contains(TEST_MNEMONIC_12))
+            assertFalse("seed must not be stored in plain text", seedBlob.decodeToString().contains(TEST_MNEMONIC_12))
             assertEquals(TEST_MNEMONIC_12, repo.revealMnemonic(account.id))
         }
 
@@ -79,13 +107,8 @@ class WalletRepositoryImplTest {
         runTest {
             repo.createWallet("First", 12)
 
-            try {
-                repo.createWallet("Second", 12)
-                error("expected FlCoreException")
-            } catch (expected: FlCoreException) {
-                assertEquals("This wallet is already on this device", expected.message)
-            }
-            assertEquals(1, repo.accounts.first().size)
+            assertFlCoreFailure("This wallet is already on this device") { repo.createWallet("Second", 12) }
+            assertEquals(1, repo.walletCount())
         }
 
     @Test
@@ -95,6 +118,7 @@ class WalletRepositoryImplTest {
 
             assertEquals(listOf(TEST_MNEMONIC_12), bridge.verifyMnemonicCalls)
             assertEquals("Imported", account.name)
+            assertEquals(12, account.mnemonicWordCount)
             assertEquals(TEST_MNEMONIC_12, repo.revealMnemonic(account.id))
         }
 
@@ -103,13 +127,17 @@ class WalletRepositoryImplTest {
         runTest {
             bridge.verifyMnemonicResult = false
 
-            try {
-                repo.importWallet("Bad", "not a valid phrase")
-                error("expected FlCoreException")
-            } catch (expected: FlCoreException) {
-                assertEquals("Invalid recovery phrase", expected.message)
-            }
-            assertTrue(repo.accounts.first().isEmpty())
+            assertFlCoreFailure("Invalid recovery phrase") { repo.importWallet("Bad", "not a valid phrase") }
+            assertEquals(0, repo.walletCount())
+        }
+
+    @Test
+    fun `importWallet rejects a duplicate address`() =
+        runTest {
+            repo.importWallet("First", TEST_MNEMONIC_12)
+
+            assertFlCoreFailure("This wallet is already on this device") { repo.importWallet("Second", TEST_MNEMONIC_12) }
+            assertEquals(1, repo.walletCount())
         }
 
     @Test
@@ -124,36 +152,39 @@ class WalletRepositoryImplTest {
             assertEquals(first.id, repo.activeAccount.first()?.id)
 
             repo.delete(first.id)
-            // Fallback: active id removed, first remaining account becomes active.
             assertEquals(second.id, repo.activeAccount.first()?.id)
             assertEquals(listOf(second.id), repo.accounts.first().map { it.id })
         }
 
     @Test
-    fun `delete removes the encrypted seed as well`() =
+    fun `rename updates the stored name and ignores blank names`() =
         runTest {
             val account = repo.createWallet("Main", 12)
-            val rawKeys =
-                dataStore.data
-                    .first()
-                    .asMap()
-                    .keys
-            assertTrue(rawKeys.any { it.name == "seed_${account.id}" })
 
-            repo.delete(account.id)
+            repo.rename(account.id, "  Savings  ")
+            assertEquals("Savings", repo.getAccount(account.id)?.name)
 
-            assertTrue(
-                dataStore.data
-                    .first()
-                    .asMap()
-                    .keys
-                    .none { it.name == "seed_${account.id}" },
-            )
-            assertNull(repo.getAccount(account.id))
+            repo.rename(account.id, "   ")
+            assertEquals("Savings", repo.getAccount(account.id)?.name)
         }
 
     @Test
-    fun `refreshBalance caches the fresh balance on the account`() =
+    fun `delete removes the account row, the secret and the activity log`() =
+        runTest {
+            val account = repo.createWallet("Main", 12)
+            repo.did(account.id)
+            repo.didSign(account.id, "gm")
+
+            repo.delete(account.id)
+
+            assertNull(walletDao.get(account.id))
+            assertNull(walletDao.getSecret(account.id))
+            assertTrue(activityDao.observeRecent().first().isEmpty())
+            assertFlCoreFailure("No recovery phrase stored for this account") { repo.revealMnemonic(account.id) }
+        }
+
+    @Test
+    fun `refreshBalance caches the fresh balance on the wallet row`() =
         runTest {
             val account = repo.createWallet("Main", 12)
             bridge.balanceResult = testBalance(address = account.address, freeFlop = "42.5", nonce = 9)
@@ -162,6 +193,11 @@ class WalletRepositoryImplTest {
 
             assertEquals("42.5", refreshed.balance?.freeFlop)
             assertEquals(9L, refreshed.balance?.nonce)
+            val row = walletDao.get(account.id)!!
+            assertEquals("42.5", row.balanceFreeFlop)
+            assertEquals("0", row.balanceReservedFlop)
+            assertEquals(9L, row.balanceNonce)
+            assertNotNull(row.balanceUpdatedAt)
             assertEquals("42.5", repo.getAccount(account.id)?.balance?.freeFlop)
             assertEquals(listOf(account.address), bridge.balanceCalls)
         }
@@ -169,102 +205,19 @@ class WalletRepositoryImplTest {
     @Test
     fun `refreshBalance fails for an unknown account`() =
         runTest {
-            try {
-                repo.refreshBalance("does-not-exist")
-                error("expected FlCoreException")
-            } catch (expected: FlCoreException) {
-                assertEquals("Account not found", expected.message)
-            }
-        }
-
-    @Test
-    fun `did is created lazily once per account and stored encrypted`() =
-        runTest {
-            val account = repo.createWallet("Main", 12)
-            val first = repo.did(account.id)
-            val second = repo.did(account.id)
-
-            assertEquals(first, second)
-            assertEquals(1, bridge.createDidCalls)
-            // The persisted identity must not contain the plain-text did document.
-            val stored =
-                dataStore.data
-                    .first()
-                    .asMap()
-                    .entries
-                    .first { it.key.name == "did_${account.id}" }
-                    .value as String
-            assertFalse(stored.contains("did:key"))
-        }
-
-    @Test
-    fun `each account owns its own DID identity`() =
-        runTest {
-            val a = repo.createWallet("A", 12)
-            bridge.importWalletAddress = "5GrwmaFNkTzQ2AbCdEfGhX"
-            val b = repo.importWallet("B", com.secretarrow.flgo.testing.TEST_MNEMONIC_12)
-
-            repo.did(a.id)
-            repo.did(b.id)
-            assertEquals(2, bridge.createDidCalls)
-            assertEquals(
-                1,
-                dataStore.data
-                    .first()
-                    .asMap()
-                    .count { it.key.name == "did_${a.id}" },
-            )
-            assertEquals(
-                1,
-                dataStore.data
-                    .first()
-                    .asMap()
-                    .count { it.key.name == "did_${b.id}" },
-            )
-        }
-
-    @Test
-    fun `didSign and technocoreSayUrl delegate to the bridge with the account DID`() =
-        runTest {
-            val account = repo.createWallet("Main", 12)
-            val signature = repo.didSign(account.id, "gm FLOP")
-            val url = repo.technocoreSayUrl(account.id, room = "flop", nick = "anon", text = "gm FLOP")
-
-            assertEquals("test-signature", signature)
-            assertTrue(url.contains("technocore.chat/r/flop"))
-        }
-
-    @Test
-    fun `delete removes the seed and DID blobs plus the activity log`() =
-        runTest {
-            val account = repo.createWallet("Main", 12)
-            repo.did(account.id)
-            repo.didSign(account.id, "gm")
-
-            repo.delete(account.id)
-            val keys =
-                dataStore.data
-                    .first()
-                    .asMap()
-                    .keys
-                    .map { it.name }
-            assertFalse(keys.any { it.startsWith("seed_") || it.startsWith("did_") })
-            assertTrue(activityDao.observeRecent().first().isEmpty())
+            assertFlCoreFailure("Account not found") { repo.refreshBalance("does-not-exist") }
         }
 
     @Test
     fun `refreshBalance records nonce and balance changes in the activity log`() =
         runTest {
             val account = repo.createWallet("Main", 12)
-
-            // The wallet-created lifecycle event is already logged; balance/nonce
-            // tracking must stay silent while nothing changed.
             suspend fun balanceEvents() =
                 activityDao.observeRecent().first().filter {
                     it.kind in setOf(ActivityKinds.BALANCE_CHANGED, ActivityKinds.NONCE_CHANGED)
                 }
 
-            // First refresh: no baseline yet → no balance event.
+            // First refresh establishes the baseline silently (no balance event).
             repo.refreshBalance(account.id)
             assertTrue(balanceEvents().isEmpty())
 
@@ -272,41 +225,205 @@ class WalletRepositoryImplTest {
             repo.refreshBalance(account.id)
             assertTrue(balanceEvents().isEmpty())
 
-            // A changed balance (simulating on-chain activity) → one event.
+            // Changed free balance + nonce → one NONCE_CHANGED event (nonce wins).
             bridge.balanceResult = bridge.balanceResult.copy(freeFlop = "42.5", nonce = 7)
-            val updated = repo.refreshBalance(account.id)
-            assertEquals("42.5", updated.balance?.freeFlop)
-            val events = balanceEvents()
-            assertEquals(1, events.size)
-            assertEquals(ActivityKinds.NONCE_CHANGED, events.single().kind)
-            assertTrue(events.single().detail.contains("42.5"))
+            assertEquals("42.5", repo.refreshBalance(account.id).balance?.freeFlop)
+            val nonceEvent = balanceEvents().single()
+            assertEquals(ActivityKinds.NONCE_CHANGED, nonceEvent.kind)
+            assertTrue(nonceEvent.detail.contains("42.5"))
+
+            // Free-balance-only change → one BALANCE_CHANGED event.
+            bridge.balanceResult = bridge.balanceResult.copy(freeFlop = "50")
+            repo.refreshBalance(account.id)
+            assertEquals(1, balanceEvents().count { it.kind == ActivityKinds.NONCE_CHANGED })
+            assertEquals(1, balanceEvents().count { it.kind == ActivityKinds.BALANCE_CHANGED })
         }
 
     @Test
-    fun `createWallet and importWallet log lifecycle events`() =
+    fun `createWallets enforces the hard cap and reports the remaining allowance`() =
         runTest {
-            val created = repo.createWallet("Main", 12)
-            bridge.importWalletAddress = "5GrwmaFNkTzQ2AbCdEfGhY"
-            val imported = repo.importWallet("Second", com.secretarrow.flgo.testing.TEST_MNEMONIC_12)
+            prefillWallets(5)
 
-            val kinds = activityDao.observeRecent().first().map { it.kind }
-            assertTrue(kinds.contains(ActivityKinds.WALLET_CREATED))
-            assertTrue(kinds.contains(ActivityKinds.WALLET_IMPORTED))
-            assertEquals(
-                created.id,
-                activityDao
-                    .observeRecent()
-                    .first()
-                    .first { it.kind == ActivityKinds.WALLET_CREATED }
-                    .accountId,
-            )
-            assertEquals(
-                imported.id,
-                activityDao
-                    .observeRecent()
-                    .first()
-                    .first { it.kind == ActivityKinds.WALLET_IMPORTED }
-                    .accountId,
+            assertFlCoreFailure("Wallet limit reached (1000); remaining allowance: 995") {
+                repo.createWallets(996, 12, "Batch")
+            }
+            assertEquals(5, repo.walletCount())
+        }
+
+    @Test
+    fun `createWallets fills the wallet list exactly to the cap of 1000`() =
+        runTest {
+            bridge.uniqueWallets = true
+            prefillWallets(5)
+
+            val created = repo.createWallets(995, 12, "Batch")
+
+            assertEquals(995, created.size)
+            assertEquals(995, created.map { it.address }.toSet().size)
+            assertEquals(1000, repo.walletCount())
+            assertEquals(1000, repo.accounts.first().size)
+
+            assertFlCoreFailure("Wallet limit reached (1000); remaining allowance: 0") {
+                repo.createWallets(1, 12, "Batch")
+            }
+        }
+
+    @Test
+    fun `createWallets does not steal the active wallet`() =
+        runTest {
+            val active = repo.createWallet("Main", 12)
+            bridge.uniqueWallets = true
+
+            val created = repo.createWallets(3, 12, "Batch")
+
+            assertEquals(3, created.size)
+            assertEquals(active.id, repo.activeAccount.first()?.id)
+            assertEquals(listOf(0, 1, 2, 3), repo.accounts.first().map { it.orderIndex })
+            assertEquals("Batch 2", created.first().name)
+        }
+
+    @Test
+    fun `createWallets activates the first wallet when none existed`() =
+        runTest {
+            bridge.uniqueWallets = true
+
+            val created = repo.createWallets(2, 12, "Batch")
+
+            assertEquals(created.first().id, repo.activeAccount.first()?.id)
+        }
+
+    @Test
+    fun `every wallet of a batch owns a unique seed phrase`() =
+        runTest {
+            bridge.uniqueWallets = true
+
+            val created = repo.createWallets(5, 12, "Batch")
+            val seeds = created.map { repo.revealMnemonic(it.id) }
+
+            assertEquals(5, seeds.size)
+            assertEquals(5, seeds.toSet().size)
+            assertTrue(seeds.all { it.isNotEmpty() })
+        }
+
+    @Test
+    fun `a duplicate address inside a batch is skipped without failing the batch`() =
+        runTest {
+            val active = repo.createWallet("Main", 12)
+
+            // Fixed-address mode: every batch attempt duplicates the existing wallet.
+            val created = repo.createWallets(3, 12, "Dup")
+
+            assertTrue(created.isEmpty())
+            assertEquals(1, repo.walletCount())
+            assertEquals(active.id, repo.activeAccount.first()?.id)
+        }
+
+    @Test
+    fun `small batches log one wallet-created event per wallet`() =
+        runTest {
+            bridge.uniqueWallets = true
+
+            val created = repo.createWallets(3, 12, "Batch")
+            val events = activityDao.observeRecent().first()
+
+            assertEquals(3, events.size)
+            assertTrue(events.all { it.kind == ActivityKinds.WALLET_CREATED })
+            assertTrue(events.all { it.detail == "Wallet created in the app" })
+            assertEquals(created.map { it.id }.toSet(), events.map { it.accountId }.toSet())
+        }
+
+    @Test
+    fun `large batches log a single summary event instead of flooding the log`() =
+        runTest {
+            bridge.uniqueWallets = true
+
+            repo.createWallets(30, 12, "Batch")
+
+            val events = activityDao.observeRecent().first()
+            assertEquals(1, events.size)
+            assertEquals(ActivityKinds.WALLET_CREATED, events.single().kind)
+            assertEquals("Batch created 30 wallets (12 words each)", events.single().detail)
+        }
+
+    @Test
+    fun `did is created lazily once per account and stored encrypted`() =
+        runTest {
+            val account = repo.createWallet("Main", 12)
+
+            assertEquals(bridge.didResult, repo.did(account.id))
+            assertEquals(bridge.didResult, repo.did(account.id))
+            assertEquals(1, bridge.createDidCalls)
+
+            val didBlob = walletDao.getSecret(account.id)!!.didBlob!!
+            assertFalse(didBlob.decodeToString().contains("did:key"))
+            assertTrue(vault.decrypt(didBlob).decodeToString().contains("did:key:z6MkTest"))
+        }
+
+    @Test
+    fun `each account owns its own DID identity`() =
+        runTest {
+            val a = repo.createWallet("A", 12)
+            bridge.importWalletAddress = "5GrwmaFNkTzQ2AbCdEfGhX"
+            val b = repo.importWallet("B", TEST_MNEMONIC_12)
+
+            repo.did(a.id)
+            repo.did(b.id)
+
+            assertEquals(2, bridge.createDidCalls)
+            assertNotNull(walletDao.getSecret(a.id)!!.didBlob)
+            assertNotNull(walletDao.getSecret(b.id)!!.didBlob)
+        }
+
+    @Test
+    fun `didSign and technocoreSayUrl delegate to the bridge with the account DID`() =
+        runTest {
+            val account = repo.createWallet("Main", 12)
+
+            assertEquals("test-signature", repo.didSign(account.id, "gm FLOP"))
+            val url = repo.technocoreSayUrl(account.id, room = "flop", nick = "anon", text = "gm FLOP")
+            assertTrue(url.contains("technocore.chat/r/flop"))
+        }
+
+    @Test
+    fun `createWallets is cancellable between chunks`() =
+        runTest {
+            bridge.uniqueWallets = true
+
+            val job = launch(start = CoroutineStart.UNDISPATCHED) { repo.createWallets(100, 12, "Batch") }
+            job.cancel()
+            job.join()
+
+            assertTrue("cancellation must stop the batch early", repo.walletCount() < 100)
+        }
+
+    /** Runs [block] and asserts it fails with exactly [expectedMessage]. */
+    private suspend fun assertFlCoreFailure(
+        expectedMessage: String,
+        block: suspend () -> Unit,
+    ) {
+        try {
+            block()
+            error("expected FlCoreException: $expectedMessage")
+        } catch (expected: FlCoreException) {
+            assertEquals(expectedMessage, expected.message)
+        }
+    }
+
+    /** Inserts [count] bare wallet rows directly through the DAO (cap tests). */
+    private suspend fun prefillWallets(count: Int) {
+        repeat(count) { index ->
+            walletDao.insertWalletWithSecret(
+                WalletAccountEntity(
+                    id = "prefill-$index",
+                    name = "Prefill $index",
+                    address = "5PrefillAddress$index",
+                    publicKeyHex = "",
+                    mnemonicWordCount = 12,
+                    createdAt = 0L,
+                    orderIndex = index,
+                ),
+                WalletSecretEntity(accountId = "prefill-$index", seedBlob = byteArrayOf(index.toByte())),
             )
         }
+    }
 }

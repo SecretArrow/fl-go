@@ -1,0 +1,190 @@
+package com.secretarrow.flgo.feature.wallet
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.secretarrow.flgo.core.FlCoreBridge
+import com.secretarrow.flgo.core.crypto.CryptoVault
+import com.secretarrow.flgo.core.data.repo.ActivityRepository
+import com.secretarrow.flgo.core.data.repo.AiRepository
+import com.secretarrow.flgo.core.data.repo.AirdropRepository
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
+import com.secretarrow.flgo.core.data.repo.SettingsRepository
+import com.secretarrow.flgo.core.data.repo.StatsRepository
+import com.secretarrow.flgo.core.data.repo.WalletRepository
+import com.secretarrow.flgo.core.designsystem.FlTheme
+import com.secretarrow.flgo.core.notifications.Notifier
+import com.secretarrow.flgo.di.BindsModule
+import com.secretarrow.flgo.testing.FakeActivityRepository
+import com.secretarrow.flgo.testing.FakeAiRepository
+import com.secretarrow.flgo.testing.FakeAirdropRepository
+import com.secretarrow.flgo.testing.FakeCryptoVault
+import com.secretarrow.flgo.testing.FakeFaucetRepository
+import com.secretarrow.flgo.testing.FakeFlCoreBridge
+import com.secretarrow.flgo.testing.FakeNotifier
+import com.secretarrow.flgo.testing.FakeSettingsRepository
+import com.secretarrow.flgo.testing.FakeStatsRepository
+import com.secretarrow.flgo.testing.FakeWalletRepository
+import com.secretarrow.flgo.testing.HiltTestActivity
+import com.secretarrow.flgo.testing.RecordingNav
+import com.secretarrow.flgo.testing.testAccount
+import com.secretarrow.flgo.testing.testFaucetStatusSnapshot
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.UninstallModules
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The real WalletScreen with its Hilt-created WalletViewModel, but with every
+ * repository interface replaced by in-memory fakes (AirdropScreenTest pattern).
+ * Covers the review-then-confirm claim flow and the searchable wallet list.
+ */
+@UninstallModules(BindsModule::class)
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = dagger.hilt.android.testing.HiltTestApplication::class, sdk = [36])
+class WalletScreenTest {
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<HiltTestActivity>()
+
+    private val fakeWallet = FakeWalletRepository()
+    private val fakeFaucet = FakeFaucetRepository()
+    private val nav = RecordingNav()
+
+    @BindValue
+    @JvmField
+    val bridge: FlCoreBridge = FakeFlCoreBridge()
+
+    @BindValue
+    @JvmField
+    val vault: CryptoVault = FakeCryptoVault()
+
+    @BindValue
+    @JvmField
+    val walletRepo: WalletRepository = fakeWallet
+
+    @BindValue
+    @JvmField
+    val faucetRepo: FaucetRepository = fakeFaucet
+
+    @BindValue
+    @JvmField
+    val activityRepo: ActivityRepository = FakeActivityRepository()
+
+    @BindValue
+    @JvmField
+    val settingsRepo: SettingsRepository = FakeSettingsRepository()
+
+    @BindValue
+    @JvmField
+    val airdropRepo: AirdropRepository = FakeAirdropRepository()
+
+    @BindValue
+    @JvmField
+    val statsRepo: StatsRepository = FakeStatsRepository()
+
+    @BindValue
+    @JvmField
+    val aiRepo: AiRepository = FakeAiRepository()
+
+    @BindValue
+    @JvmField
+    val notifier: Notifier = FakeNotifier()
+
+    @Before
+    fun setUp() {
+        hiltRule.inject()
+        fakeWallet.accountsFlow.value =
+            listOf(
+                testAccount(id = "acc-1", name = "Main wallet"),
+                testAccount(id = "acc-2", name = "Backup"),
+            )
+        fakeWallet.activeIdFlow.value = "acc-1"
+        fakeFaucet.statusFlow.value = testFaucetStatusSnapshot()
+    }
+
+    private fun waitForText(text: String) {
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun walletScreen_showsTheActiveWalletAndTheCountBadge() {
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule.onNodeWithText("Main wallet").assertIsDisplayed()
+        waitForText("2 / 1000")
+        assertTrue(
+            composeRule.onAllNodesWithText("2 / 1000", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun walletScreen_claimOpensReviewAndConfirmExecutesTheGrantedOutcome() {
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule.onNodeWithTag("active_claim").performClick()
+
+        waitForText("Review faucet claim")
+        composeRule.onNodeWithText("Review faucet claim").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("1 FLOP starter / 10 FLOP refill", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+
+        composeRule.onNodeWithTag("claim_confirm").performClick()
+        composeRule.waitUntil(30_000) { fakeFaucet.claimCalls.isNotEmpty() }
+        waitForText("Granted 10 FLOP.")
+        composeRule.onNodeWithText("Granted 10 FLOP.", substring = true).assertIsDisplayed()
+
+        assertEquals(listOf("acc-1" to false), fakeFaucet.claimCalls)
+    }
+
+    @Test
+    fun walletScreen_searchFiltersTheWalletList() {
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule.onNodeWithTag("wallet_search").performTextInput("backup")
+
+        waitForText("Backup")
+        composeRule.onNodeWithText("Backup").assertIsDisplayed()
+        // The accounts header switches from the plain count to "filtered of total".
+        waitForText("1 of 2")
+        assertTrue(
+            composeRule.onAllNodesWithText("1 of 2", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun walletScreen_emptySearchShowsNoMatchBanner() {
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule.onNodeWithTag("wallet_search").performTextInput("nope-nothing")
+
+        waitForText("No wallets match")
+        assertTrue(
+            composeRule.onAllNodesWithText("No wallets match", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+}

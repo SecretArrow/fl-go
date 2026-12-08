@@ -12,10 +12,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.crypto.CryptoVault
+import com.secretarrow.flgo.core.data.model.CampaignPhase
+import com.secretarrow.flgo.core.data.model.CampaignStatus
 import com.secretarrow.flgo.core.data.model.TaskState
 import com.secretarrow.flgo.core.data.repo.ActivityRepository
 import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.core.data.repo.AirdropRepository
+import com.secretarrow.flgo.core.data.repo.AnnouncementRepository
+import com.secretarrow.flgo.core.data.repo.CampaignRepository
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
 import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import com.secretarrow.flgo.core.data.repo.StatsRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepository
@@ -25,7 +30,10 @@ import com.secretarrow.flgo.di.BindsModule
 import com.secretarrow.flgo.testing.FakeActivityRepository
 import com.secretarrow.flgo.testing.FakeAiRepository
 import com.secretarrow.flgo.testing.FakeAirdropRepository
+import com.secretarrow.flgo.testing.FakeAnnouncementRepository
+import com.secretarrow.flgo.testing.FakeCampaignRepository
 import com.secretarrow.flgo.testing.FakeCryptoVault
+import com.secretarrow.flgo.testing.FakeFaucetRepository
 import com.secretarrow.flgo.testing.FakeFlCoreBridge
 import com.secretarrow.flgo.testing.FakeNotifier
 import com.secretarrow.flgo.testing.FakeSettingsRepository
@@ -33,13 +41,13 @@ import com.secretarrow.flgo.testing.FakeStatsRepository
 import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.HiltTestActivity
 import com.secretarrow.flgo.testing.RecordingNav
+import com.secretarrow.flgo.testing.testCampaign
 import com.secretarrow.flgo.testing.testTask
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -86,6 +94,24 @@ class AirdropScreenTest {
     @JvmField
     val airdropRepo: AirdropRepository = fakeAirdrop
 
+    private val fakeCampaign = FakeCampaignRepository()
+
+    @BindValue
+    @JvmField
+    val campaignRepo: CampaignRepository = fakeCampaign
+
+    private val fakeAnnouncements = FakeAnnouncementRepository()
+
+    @BindValue
+    @JvmField
+    val announcementRepo: AnnouncementRepository = fakeAnnouncements
+
+    private val fakeFaucet = FakeFaucetRepository()
+
+    @BindValue
+    @JvmField
+    val faucetRepo: FaucetRepository = fakeFaucet
+
     @BindValue
     @JvmField
     val statsRepo: StatsRepository = FakeStatsRepository()
@@ -113,6 +139,16 @@ class AirdropScreenTest {
                 testTask(id = "first-faucet-claim", title = "Claim your first FLOP testnet tokens from the faucet"),
             )
         fakeAirdrop.progressFlow.value = mapOf("create-wallet" to TaskState(taskId = "create-wallet", done = true))
+        fakeCampaign.campaignsFlow.value =
+            listOf(
+                testCampaign(
+                    id = "genesis",
+                    title = "Genesis airdrop",
+                    status = CampaignStatus.Active,
+                    phase = CampaignPhase.Unscored,
+                    checklistTaskIds = listOf("create-wallet", "first-faucet-claim"),
+                ),
+            )
     }
 
     private fun waitForText(text: String) {
@@ -125,15 +161,15 @@ class AirdropScreenTest {
     fun airdropScreen_showsProgressHeaderAndTasks() {
         composeRule.setContent { FlTheme { AirdropScreen(nav) } }
 
-        waitForText("Airdrop progress")
+        // The campaign section sits above the fold, so the progress header (and
+        // everything below it) only composes once scrolled into view.
+        composeRule
+            .onNodeWithTag("airdrop_list")
+            .performScrollToNode(hasText("Airdrop progress"))
         composeRule.onNodeWithText("Airdrop progress").assertIsDisplayed()
-        waitForText("1 of 2 tasks done")
-        assertTrue(
-            composeRule.onAllNodesWithText("1 of 2 tasks done", substring = true).fetchSemanticsNodes().isNotEmpty(),
-        )
-        // The task list is a LazyColumn and the campaign card sits above the fold,
-        // so task rows only compose once scrolled into view. Scrolling composes
-        // them; the assertions then run against the materialised nodes.
+        composeRule
+            .onNodeWithText("1 of 2 tasks done", substring = true)
+            .assertIsDisplayed()
         composeRule
             .onNodeWithTag("airdrop_list")
             .performScrollToNode(hasText("Create a wallet just for the FLOP testnet"))
@@ -148,6 +184,9 @@ class AirdropScreenTest {
     fun airdropScreen_showsTheCreateWalletBannerWithoutAWallet() {
         composeRule.setContent { FlTheme { AirdropScreen(nav) } }
 
+        composeRule
+            .onNodeWithTag("airdrop_list")
+            .performScrollToNode(hasText("Create a testnet wallet to start completing tasks."))
         waitForText("Create a testnet wallet to start completing tasks.")
         composeRule
             .onNodeWithText("Create a testnet wallet to start completing tasks.", substring = true)
@@ -159,6 +198,9 @@ class AirdropScreenTest {
     fun airdropScreen_createWalletBannerNavigatesToTheWizard() {
         composeRule.setContent { FlTheme { AirdropScreen(nav) } }
 
+        composeRule
+            .onNodeWithTag("airdrop_list")
+            .performScrollToNode(hasText("Create a testnet wallet to start completing tasks."))
         waitForText("Create wallet")
         composeRule.onNodeWithText("Create wallet").performClick()
 
@@ -184,12 +226,28 @@ class AirdropScreenTest {
     fun airdropScreen_filterChipsShowAllCategories() {
         composeRule.setContent { FlTheme { AirdropScreen(nav) } }
 
-        waitForText("Airdrop progress")
+        composeRule
+            .onNodeWithTag("airdrop_list")
+            .performScrollToNode(hasTestTag("airdrop_filters"))
         // Category labels also appear on tasks, so match the first node only.
         composeRule.onAllNodesWithText("All").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText("Setup").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText("Daily").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText("Advanced").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText("Safety").onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun airdropScreen_showsCampaignStatusChipPhaseBadgeAndUnscoredNotice() {
+        composeRule.setContent { FlTheme { AirdropScreen(nav) } }
+
+        waitForText("Genesis airdrop")
+        composeRule.onNodeWithText("Genesis airdrop").assertIsDisplayed()
+        composeRule.onNodeWithText("Active").assertIsDisplayed()
+        composeRule.onAllNodesWithText("PHASE: unscored opening").onFirst().assertIsDisplayed()
+        waitForText("first eligible block 448,897")
+        composeRule
+            .onNodeWithText("Current phase: unscored opening", substring = true)
+            .assertIsDisplayed()
     }
 }

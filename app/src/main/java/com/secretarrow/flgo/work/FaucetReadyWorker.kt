@@ -1,0 +1,98 @@
+package com.secretarrow.flgo.work
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
+import com.secretarrow.flgo.core.data.model.NotificationPrefs
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
+import com.secretarrow.flgo.core.data.repo.SettingsRepository
+import com.secretarrow.flgo.core.data.repo.WalletRepository
+import com.secretarrow.flgo.core.notifications.NotificationTiming
+import com.secretarrow.flgo.core.notifications.Notifier
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
+
+/**
+ * One-time ready check for the ACTIVE wallet, enqueued by
+ * [FaucetRetrySchedulerImpl] at the faucet-computed moment (Retry-After /
+ * nextEligibleAt). Runs when faucet-ready alerts OR the opt-in auto-claim are
+ * enabled, and for the active wallet only — the rest of the wallet park is
+ * served by the periodic cadence.
+ *
+ * - Auto-claim on: `FaucetRepository.claim(accountId, autoTriggered = true)`
+ *   (per-IP caps, cooldowns and captcha-pool handling live in the repository),
+ *   then a "granted" (with amount) or "failed" notification on the faucet
+ *   channel. These outcome notifications are tied to the auto-claim opt-in,
+ *   not to [NotificationPrefs.faucetReadyAlerts].
+ * - Auto-claim off: when the wallet is claim-eligible, the "claim window open"
+ *   notification on the faucet channel (gated by faucetReadyAlerts).
+ *
+ * Quiet hours silence every notification but never the claim itself. Failures
+ * are caught — the repository schedules protocol-mandated retries itself — and
+ * nothing is rescheduled here: the periodic workers cover the remaining state.
+ */
+@HiltWorker
+class FaucetReadyWorker
+    @AssistedInject
+    constructor(
+        @Assisted appContext: Context,
+        @Assisted params: WorkerParameters,
+        private val settingsRepo: SettingsRepository,
+        private val walletRepo: WalletRepository,
+        private val faucetRepo: FaucetRepository,
+        private val notifier: Notifier,
+    ) : CoroutineWorker(appContext, params) {
+        override suspend fun doWork(): Result {
+            val prefs =
+                runCatching { settingsRepo.settings.first().notifications }.getOrNull()
+                    ?: return Result.success()
+            if (!prefs.faucetReadyAlerts && !prefs.autoClaimEnabled) return Result.success()
+            val account =
+                runCatching { walletRepo.activeAccount.first() }.getOrNull()
+                    ?: return Result.success()
+            if (prefs.autoClaimEnabled) {
+                autoClaim(account.id, prefs)
+            } else if (!NotificationTiming.isQuietHours(prefs)) {
+                notifyReadyWindow(account.id, prefs)
+            }
+            return Result.success()
+        }
+
+        /** Runs the opt-in auto claim and posts the outcome to the faucet channel. */
+        private suspend fun autoClaim(
+            accountId: String,
+            prefs: NotificationPrefs,
+        ) {
+            val record = runCatching { faucetRepo.claim(accountId, autoTriggered = true) }.getOrNull()
+            if (NotificationTiming.isQuietHours(prefs)) return
+            if (record != null && record.kind == ClaimOutcomeKind.Granted) {
+                notifier.postFaucetGranted(
+                    enabled = prefs.autoClaimEnabled,
+                    amountFlop = record.amountFlop ?: 0L,
+                )
+            } else {
+                // Refused / unknown / failed auto claims surface as a failure;
+                // the repository schedules any protocol-mandated retry itself.
+                notifier.postFaucetClaimFailed(enabled = prefs.autoClaimEnabled)
+            }
+        }
+
+        /** Posts the "claim window open" alert when the active wallet is eligible. */
+        private suspend fun notifyReadyWindow(
+            accountId: String,
+            prefs: NotificationPrefs,
+        ) {
+            val eligible =
+                runCatching { faucetRepo.claimEligibility(accountId).eligible }.getOrDefault(false)
+            if (eligible) {
+                notifier.postFaucetReadyWindow(enabled = prefs.faucetReadyAlerts)
+            }
+        }
+
+        companion object {
+            const val UNIQUE_NAME = "faucet-ready-check"
+        }
+    }

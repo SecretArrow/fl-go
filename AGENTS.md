@@ -1,4 +1,4 @@
-# Flop Native (fl-go) — Contribution & Development Policy
+# FL GO (fl-go) — Contribution & Development Policy
 
 This repo contains **one pure-Kotlin Android app** (no Rust, no JNI):
 
@@ -33,3 +33,32 @@ This repo contains **one pure-Kotlin Android app** (no Rust, no JNI):
 7. **Content rules:** `docs/content/` is the source for the bundled assets. Only
    verified, live-checked FLOP facts go in; speculation must be labeled. Never
    fabricate campaigns, rewards, dates or eligibility rules.
+
+## FL GO module map
+
+The binding contract for all modules is
+[`docs/architecture-delta.md`](docs/architecture-delta.md) (Architecture Delta
+v2, mirrored from the upstream `research/ARCHITECTURE_DELTA.md`). Read it
+before any cross-module work — it defines the data models, the faucet claim
+protocol, the sr25519 signing contract and the CI/CD pipeline.
+
+Wave / module ownership summary:
+
+| Module | Scope |
+| --- | --- |
+| A | sr25519 signing stack in `core/crypto/` (Keccak-F1600, STROBE-128, Merlin, `Sr25519Sign`) — polkadot.js-compatible, vectors must stay byte-exact |
+| B | Faucet v2 signed claims (`core/chain/FaucetClientV2`, `FaucetRepositoryImpl`, `FaucetRetryScheduler`) |
+| C | Multi-wallet store, ≤1000 wallets (`WalletRepositoryImpl` rework, batch-create logic) |
+| D | AI tools (`core/ai/AiTools.kt`, `AiClient` tools param, `AiRepositoryImpl`) |
+| E | Campaigns + announcements (`CampaignRepositoryImpl`, `AnnouncementClient/RepositoryImpl`, `docs/content/*.json`) |
+| F | Background services (`work/*` workers, `SyncScheduler`, notification extensions) |
+| G | UI/UX (wallet list/switcher/batch create/detail, airdrop v2, home faucet card, theme modes) |
+| H | Security/persistence (`BackupExporter` v2, `network_security_config.xml`, `SecureReveal`) |
+| I | QA (cross-module Robolectric tests, `app/src/androidTest` E2E additions) |
+| J | Knowledge base + docs (`docs/content/guide.json` / `tasks.json` / `campaigns.json`, `README.md`, `AGENTS.md`) |
+
+Shared files (`Models.kt`, `Repos.kt`, `FlDatabase.kt`, `AppModule.kt`,
+`FlNav.kt`, `strings.xml`, `KotlinFlCore.kt`) are integrator-owned; module
+agents own their feature files listed in the delta. Module J additionally
+keeps the bundled copies in `app/src/main/assets/` byte-identical to their
+`docs/content/` sources.

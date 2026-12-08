@@ -4,9 +4,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.secretarrow.flgo.core.data.db.ActivityEventEntity
+import com.secretarrow.flgo.core.data.model.ClaimRecord
 import com.secretarrow.flgo.core.data.model.DidKey
 import com.secretarrow.flgo.core.data.model.WalletAccount
 import com.secretarrow.flgo.core.data.repo.ActivityRepository
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -43,6 +45,7 @@ sealed interface AccountDetailUiState {
         val didSignature: String? = null,
         val didUrl: String? = null,
         val activity: List<ActivityEventEntity> = emptyList(),
+        val claims: List<ClaimRecord> = emptyList(),
     ) : AccountDetailUiState
 
     data class Error(
@@ -51,9 +54,10 @@ sealed interface AccountDetailUiState {
 }
 
 /**
- * Account detail: balance + QR code, hold-to-reveal seed, per-account DID
- * identity (sign messages, technocore signed lane), wallet activity log,
- * delete with inline confirmation.
+ * Account detail: balance + QR code, hold-to-reveal seed (wrapped in
+ * [com.secretarrow.flgo.core.designsystem.SecureReveal] with copy), per-account
+ * DID identity (sign messages, technocore signed lane), faucet claim history +
+ * claim state, wallet activity log and delete with inline confirmation.
  *
  * Seed reveal note (documented decision): androidx.biometric's BiometricPrompt
  * requires a FragmentActivity, but MainActivity is a ComponentActivity — so the
@@ -66,6 +70,7 @@ class AccountDetailViewModel
     constructor(
         private val walletRepo: WalletRepository,
         private val activityRepo: ActivityRepository,
+        private val faucetRepo: FaucetRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private data class Live(
@@ -107,14 +112,25 @@ class AccountDetailViewModel
             }
 
         @OptIn(ExperimentalCoroutinesApi::class)
+        private val claimsFlow: Flow<List<ClaimRecord>> =
+            accountIdFlow.flatMapLatest { id ->
+                if (id.isEmpty()) {
+                    flowOf(emptyList())
+                } else {
+                    faucetRepo.claimsFor(id)
+                }
+            }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
         val uiState: StateFlow<AccountDetailUiState> =
             retryTick
                 .flatMapLatest {
-                    combine(accountFlow, walletRepo.activeAccount, live, activityFlow) {
+                    combine(accountFlow, walletRepo.activeAccount, live, activityFlow, claimsFlow) {
                         account,
                         active,
                         liveState,
                         activity,
+                        claims,
                         ->
                         if (account == null) {
                             AccountDetailUiState.NotFound
@@ -132,6 +148,7 @@ class AccountDetailViewModel
                                 didSignature = liveState.didSignature,
                                 didUrl = liveState.didUrl,
                                 activity = activity,
+                                claims = claims,
                             )
                         }
                     }

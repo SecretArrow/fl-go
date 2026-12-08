@@ -8,6 +8,7 @@ import com.secretarrow.flgo.core.net.FlHttp
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -160,6 +161,162 @@ class AiClientTest {
                     client.chat(config.copy(baseUrl = server.url("/v1").toString()), listOf(AiMessage(AiRole.User, "hi")))
                 }
             assertTrue(error.message.orEmpty().contains("HTTP 401"))
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `tool chat body includes the tools array and tool_choice auto when provided`() {
+        val client = AiClient(FlHttp())
+        val body =
+            client.buildToolChatBody(
+                config,
+                listOf(
+                    ToolLoopMessage.Plain(AiRole.System, "sys"),
+                    ToolLoopMessage.Plain(AiRole.User, "hi"),
+                    ToolLoopMessage.AssistantToolCalls(
+                        "",
+                        listOf(AiToolCall(id = "call-1", name = "get_faucet_status", arguments = "{}")),
+                    ),
+                    ToolLoopMessage.ToolResult(toolCallId = "call-1", content = """{"status":"ok"}"""),
+                ),
+                assistantToolSpecs(),
+            )
+        val json = body.toString()
+        assertTrue(json.contains("\"tool_choice\":\"auto\""))
+        assertTrue(json.contains("\"tools\":[{\"type\":\"function\""))
+        assertTrue(json.contains("\"name\":\"prepare_faucet_claim\""))
+        assertTrue(json.contains("\"tool_calls\":[{\"id\":\"call-1\""))
+        assertTrue(json.contains("\"type\":\"function\",\"function\":{\"name\":\"get_faucet_status\",\"arguments\":\"{}\"}"))
+        assertTrue(json.contains("\"role\":\"tool\""))
+        assertTrue(json.contains("\"tool_call_id\":\"call-1\""))
+        assertTrue(json.contains("\"content\":null"))
+    }
+
+    @Test
+    fun `tool chat body without tool specs keeps the plain shape`() {
+        val client = AiClient(FlHttp())
+        val body =
+            client.buildToolChatBody(
+                config,
+                listOf(ToolLoopMessage.Plain(AiRole.User, "hi")),
+                emptyList(),
+            )
+        val json = body.toString()
+        assertTrue(json.contains("\"role\":\"user\""))
+        assertFalse(json.contains("\"tools\""))
+        assertFalse(json.contains("tool_choice"))
+    }
+
+    @Test
+    fun `tool chat response parses tool calls with id name and arguments`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseToolChatResponse(
+                """
+                {
+                  "model": "test-model",
+                  "choices": [{
+                    "message": {
+                      "role": "assistant",
+                      "content": null,
+                      "tool_calls": [
+                        {"id": "call-1", "type": "function", "function": {"name": "get_faucet_status", "arguments": "{}"}},
+                        {"id": "call-2", "type": "function",
+                         "function": {"name": "prepare_faucet_claim", "arguments": "{\"accountId\":\"a-1\"}"}},
+                        {"malformed": true}
+                      ]
+                    }
+                  }],
+                  "usage": {"prompt_tokens": 7, "completion_tokens": 3}
+                }
+                """.trimIndent(),
+            )
+        assertTrue(result.hasToolCalls)
+        assertEquals("", result.content)
+        assertEquals("test-model", result.model)
+        assertEquals(7, result.promptTokens)
+        assertEquals(3, result.completionTokens)
+        assertEquals(
+            listOf(
+                AiToolCall("call-1", "get_faucet_status", "{}"),
+                AiToolCall("call-2", "prepare_faucet_claim", """{"accountId":"a-1"}"""),
+            ),
+            result.toolCalls,
+        )
+    }
+
+    @Test
+    fun `tool chat response without tool calls keeps the plain shape`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseToolChatResponse(
+                """{"model":"test-model","choices":[{"message":{"role":"assistant","content":"plain answer"}}]}""",
+            )
+        assertFalse(result.hasToolCalls)
+        assertTrue(result.toolCalls.isEmpty())
+        assertEquals("plain answer", result.content)
+    }
+
+    @Test
+    fun `full tool chat call sends tools and parses the tool calls`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body(
+                    """
+                    {"model":"test-model","choices":[{"message":{"role":"assistant","content":null,
+                    "tool_calls":[{"id":"call-1","type":"function","function":{"name":"get_faucet_status","arguments":"{}"}}]}}]}
+                    """.trimIndent(),
+                )
+                .build(),
+        )
+        try {
+            val client = AiClient(FlHttp())
+            val result =
+                client.chatWithTools(
+                    config.copy(baseUrl = server.url("/v1").toString()),
+                    listOf(ToolLoopMessage.Plain(AiRole.User, "faucet?")),
+                    assistantToolSpecs(),
+                )
+            assertEquals(1, result.toolCalls.size)
+            assertEquals("call-1", result.toolCalls.single().id)
+            assertEquals("get_faucet_status", result.toolCalls.single().name)
+            val sent = server.takeRequest().body.utf8()
+            assertTrue(sent.contains("\"tool_choice\":\"auto\""))
+            assertTrue(sent.contains("\"tools\":["))
+            assertTrue(sent.contains("\"name\":\"prepare_faucet_claim\""))
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `tool chat HTTP failures map to the same clear error`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(400)
+                .body("""{"error":"tools is not supported"}""")
+                .build(),
+        )
+        try {
+            val client = AiClient(FlHttp())
+            val error =
+                org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                    client.chatWithTools(
+                        config.copy(baseUrl = server.url("/v1").toString()),
+                        listOf(ToolLoopMessage.Plain(AiRole.User, "hi")),
+                        assistantToolSpecs(),
+                    )
+                }
+            assertTrue(error.message.orEmpty().contains("HTTP 400"))
         } finally {
             server.close()
         }

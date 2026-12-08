@@ -8,19 +8,36 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.FlCoreException
+import com.secretarrow.flgo.core.ai.AiClient
+import com.secretarrow.flgo.core.ai.AssistantToolContext
+import com.secretarrow.flgo.core.ai.FaucetClaimPlan
+import com.secretarrow.flgo.core.ai.ToolExecutor
+import com.secretarrow.flgo.core.ai.ToolLoopMessage
+import com.secretarrow.flgo.core.ai.ToolWallet
+import com.secretarrow.flgo.core.ai.WalletOverview
+import com.secretarrow.flgo.core.ai.assistantToolSpecs
+import com.secretarrow.flgo.core.ai.buildFaucetClaimPlan
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.data.db.ChatSessionDao
 import com.secretarrow.flgo.core.data.db.ChatSessionEntity
 import com.secretarrow.flgo.core.data.model.AiMessage
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiRole
+import com.secretarrow.flgo.core.data.model.AirdropTask
+import com.secretarrow.flgo.core.data.model.Announcement
+import com.secretarrow.flgo.core.data.model.Campaign
 import com.secretarrow.flgo.core.data.model.ChatSession
+import com.secretarrow.flgo.core.data.model.ClaimRecord
+import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.GuideContent
+import com.secretarrow.flgo.core.data.model.NetworkStats
+import com.secretarrow.flgo.core.data.model.TaskState
 import com.secretarrow.flgo.feature.ai.AiContext
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -55,8 +72,25 @@ private data class EncryptedApiKey(
  * A key that cannot be decrypted anymore (e.g. Keystore reset after a restore)
  * throws on read so the UI can ask the user to re-enter it. `send` builds the
  * FL Assistant system prompt through [AiContext] from the bundled guide, airdrop
- * progress, the active wallet and faucet status, then calls the Rust core.
+ * progress, the active wallet and faucet status, then runs the chat:
+ *
+ * - with an injected [AiClient] (recommended DI wiring), a tool loop of at most
+ *   [TOOL_LOOP_MAX_ITERATIONS] chat calls offers the read-only assistant tools,
+ *   executes requested tools through [ToolExecutor] and feeds the results back
+ *   as OpenAI "tool" messages. Tool exchanges stay transient — only the final
+ *   assistant message is persisted, so [ChatSession] history (User/Assistant/
+ *   System only) remains stable. A provider that rejects the tools field on the
+ *   first call is retried once WITHOUT tools, prefixed with
+ *   [TOOLS_UNSUPPORTED_NOTE].
+ * - without an [AiClient] (null [toolClient]), the plain bridge chat is used —
+ *   the pre-tools behavior, unchanged.
+ *
+ * The class also implements [AssistantToolContext] on top of the injected
+ * repositories: every provider is a strictly read-only lookup; seeds, private
+ * keys and DID secrets are structurally absent, and `prepare_faucet_claim`
+ * returns a plan the user must confirm in the Wallet tab.
  */
+@Suppress("LongParameterList", "TooManyFunctions")
 @Singleton
 class AiRepositoryImpl
     @Inject
@@ -67,8 +101,13 @@ class AiRepositoryImpl
         private val chatSessionDao: ChatSessionDao,
         private val walletRepo: WalletRepository,
         private val airdropRepo: AirdropRepository,
+        private val faucetRepo: FaucetRepository,
+        private val campaignRepo: CampaignRepository,
+        private val statsRepo: StatsRepository,
+        private val announcementRepo: AnnouncementRepository,
         @ApplicationContext context: Context,
-    ) : AiRepository {
+        private val toolClient: AiClient? = null,
+    ) : AiRepository, AssistantToolContext {
         private val appContext = context.applicationContext
         private var cachedGuide: GuideContent? = null
         private var guideLoaded = false
@@ -155,26 +194,155 @@ class AiRepositoryImpl
                         ?: error("Chat session not found")
                 val history = session.messages.filter { it.role != AiRole.System }
                 val systemPrompt = buildSystemPrompt()
-                val result =
-                    bridge.aiChat(
-                        active,
-                        listOf(AiMessage(role = AiRole.System, content = systemPrompt)) +
-                            history +
-                            AiMessage(role = AiRole.User, content = userMessage),
-                    )
+                val answer =
+                    when (val client = toolClient) {
+                        null -> legacyChat(active, systemPrompt, history, userMessage)
+                        else -> chatWithToolLoop(client, active, systemPrompt, history, userMessage)
+                    }
                 val updated =
                     session.copy(
                         title = if (history.isEmpty()) userMessage.take(48) else session.title,
                         messages =
                             history +
                                 AiMessage(role = AiRole.User, content = userMessage) +
-                                AiMessage(role = AiRole.Assistant, content = result.content),
+                                AiMessage(role = AiRole.Assistant, content = answer),
                     )
                 saveSession(updated)
                 updated
             }
 
         override suspend fun testConfig(config: AiProviderConfig): Boolean = bridge.aiModels(config).isNotEmpty()
+
+        // -------------------------------------------------------------------
+        // AssistantToolContext — read-only lookups for the AI tools
+        // -------------------------------------------------------------------
+
+        override suspend fun faucetStatus(): FaucetStatusSnapshot? = faucetRepo.status.value
+
+        override suspend fun walletOverview(): WalletOverview {
+            val accounts = walletRepo.accounts.first()
+            val activeId = walletRepo.activeAccount.first()?.id
+            return WalletOverview(
+                activeAccountId = activeId,
+                wallets =
+                    accounts.map { account ->
+                        ToolWallet(
+                            accountId = account.id,
+                            name = account.name,
+                            address = account.address,
+                            freeFlop = account.balance?.freeFlop,
+                            reservedFlop = account.balance?.reservedFlop,
+                            claimState = account.claimState,
+                        )
+                    },
+            )
+        }
+
+        override suspend fun taskProgress(): List<Pair<AirdropTask, TaskState>> = airdropRepo.taskWithProgress().first()
+
+        override suspend fun campaigns(): List<Campaign> = campaignRepo.campaigns.first()
+
+        override suspend fun guide(): GuideContent? = guideSnapshot()
+
+        override suspend fun networkStats(): NetworkStats? = statsRepo.cached.first()
+
+        override suspend fun claimHistory(accountId: String?): List<ClaimRecord> =
+            if (accountId == null) {
+                faucetRepo.recentClaims().first()
+            } else {
+                faucetRepo.claimsFor(accountId).first()
+            }
+
+        override suspend fun announcements(): List<Announcement> = announcementRepo.announcements.first()
+
+        override suspend fun faucetClaimPlan(accountId: String): FaucetClaimPlan {
+            val account = runCatching { walletRepo.getAccount(accountId) }.getOrNull()
+            if (account == null) {
+                return FaucetClaimPlan(
+                    accountId = accountId,
+                    eligible = false,
+                    reason = "No wallet with this id — call get_wallet_overview for valid account ids.",
+                    expectedKind = "unknown",
+                )
+            }
+            return buildFaucetClaimPlan(account, faucetRepo.claimEligibility(accountId), faucetRepo.status.value)
+        }
+
+        // -------------------------------------------------------------------
+        // Chat paths
+        // -------------------------------------------------------------------
+
+        /** Plain chat through the core bridge — the pre-tools behavior, unchanged. */
+        private suspend fun legacyChat(
+            active: AiProviderConfig,
+            systemPrompt: String,
+            history: List<AiMessage>,
+            userMessage: String,
+        ): String =
+            bridge
+                .aiChat(
+                    active,
+                    listOf(AiMessage(role = AiRole.System, content = systemPrompt)) +
+                        history +
+                        AiMessage(role = AiRole.User, content = userMessage),
+                ).content
+
+        /**
+         * Tool-calling loop of at most [TOOL_LOOP_MAX_ITERATIONS] chat calls:
+         * requested tools run through [ToolExecutor] (failures become tool error
+         * JSON the model can react to) and the results are appended as OpenAI
+         * "tool" messages. When the model keeps requesting tools, the last
+         * assistant content is stored (or [TOOL_LOOP_CAP_NOTE] when blank).
+         */
+        private suspend fun chatWithToolLoop(
+            client: AiClient,
+            active: AiProviderConfig,
+            systemPrompt: String,
+            history: List<AiMessage>,
+            userMessage: String,
+        ): String {
+            val executor = ToolExecutor(this)
+            val tools = assistantToolSpecs()
+            val transcript: MutableList<ToolLoopMessage> =
+                buildList {
+                    add(ToolLoopMessage.Plain(AiRole.System, systemPrompt))
+                    history.forEach { add(ToolLoopMessage.Plain(it.role, it.content)) }
+                    add(ToolLoopMessage.Plain(AiRole.User, userMessage))
+                }.toMutableList()
+            var lastContent = ""
+            for (iteration in 0 until TOOL_LOOP_MAX_ITERATIONS) {
+                val result =
+                    try {
+                        client.chatWithTools(active, transcript, tools)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (iteration == 0 && isToolsRejected(e)) {
+                            return degradedChat(active, systemPrompt, history, userMessage)
+                        }
+                        throw e
+                    }
+                if (!result.hasToolCalls) return result.content
+                lastContent = result.content
+                if (iteration == TOOL_LOOP_MAX_ITERATIONS - 1) break
+                transcript += ToolLoopMessage.AssistantToolCalls(result.content, result.toolCalls)
+                result.toolCalls.forEach { call ->
+                    transcript += ToolLoopMessage.ToolResult(call.id, executor.execute(call.name, call.arguments))
+                }
+            }
+            return lastContent.ifBlank { TOOL_LOOP_CAP_NOTE }
+        }
+
+        /** One plain retry without tools, prefixed with the deterministic degradation note. */
+        private suspend fun degradedChat(
+            active: AiProviderConfig,
+            systemPrompt: String,
+            history: List<AiMessage>,
+            userMessage: String,
+        ): String = "$TOOLS_UNSUPPORTED_NOTE\n\n" + legacyChat(active, systemPrompt, history, userMessage)
+
+        /** True when the provider rejected the request shape itself (likely the tools field). */
+        private fun isToolsRejected(error: Exception): Boolean = TOOLS_REJECT_PATTERN.containsMatchIn(error.message.orEmpty())
 
         private suspend fun currentActiveConfig(): AiProviderConfig? {
             val prefs = dataStore.data.first()
@@ -262,5 +430,18 @@ class AiRepositoryImpl
 
         companion object {
             private val json = Json { ignoreUnknownKeys = true }
+
+            /** Hard cap on chat calls per send when the model keeps requesting tools. */
+            internal const val TOOL_LOOP_MAX_ITERATIONS = 3
+
+            /** Deterministic note stored when the provider cannot handle the tools field. */
+            internal const val TOOLS_UNSUPPORTED_NOTE = "This model does not support tools — answering from context only."
+
+            /** Deterministic answer when the tool loop hits its iteration cap with no text. */
+            internal const val TOOL_LOOP_CAP_NOTE =
+                "I stopped after 3 rounds of tool lookups. Ask a follow-up question and I will continue from there."
+
+            /** Request-shape rejections typical for providers that ignore the tools field. */
+            private val TOOLS_REJECT_PATTERN = Regex("HTTP (400|404|422)")
         }
     }

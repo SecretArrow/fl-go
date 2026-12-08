@@ -6,23 +6,37 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.secretarrow.flgo.core.FlCoreException
+import com.secretarrow.flgo.core.ai.AiClient
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.data.model.AiMessage
+import com.secretarrow.flgo.core.data.model.AiProviderType
 import com.secretarrow.flgo.core.data.model.AiRole
 import com.secretarrow.flgo.core.data.model.ChatSession
 import com.secretarrow.flgo.core.data.model.TaskState
+import com.secretarrow.flgo.core.net.FlHttp
 import com.secretarrow.flgo.testing.FakeAirdropRepository
+import com.secretarrow.flgo.testing.FakeAnnouncementRepository
+import com.secretarrow.flgo.testing.FakeCampaignRepository
 import com.secretarrow.flgo.testing.FakeChatSessionDao
 import com.secretarrow.flgo.testing.FakeCryptoVault
+import com.secretarrow.flgo.testing.FakeFaucetRepository
 import com.secretarrow.flgo.testing.FakeFlCoreBridge
+import com.secretarrow.flgo.testing.FakeStatsRepository
 import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.newTestDataStore
 import com.secretarrow.flgo.testing.testAiProviderConfig
+import com.secretarrow.flgo.testing.testFaucetStatusSnapshot
 import com.secretarrow.flgo.testing.testTask
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,23 +55,43 @@ class AiRepositoryImplTest {
     private lateinit var dataStore: DataStore<Preferences>
     private lateinit var walletRepo: FakeWalletRepository
     private lateinit var airdropRepo: FakeAirdropRepository
-    private lateinit var chatSessionDao: com.secretarrow.flgo.testing.FakeChatSessionDao
+    private lateinit var faucetRepo: FakeFaucetRepository
+    private lateinit var campaignRepo: FakeCampaignRepository
+    private lateinit var statsRepo: FakeStatsRepository
+    private lateinit var announcementRepo: FakeAnnouncementRepository
+    private lateinit var chatSessionDao: FakeChatSessionDao
+    private lateinit var context: Context
     private lateinit var repo: AiRepositoryImpl
 
     private val json = Json { ignoreUnknownKeys = true }
 
     @Before
     fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        context = ApplicationProvider.getApplicationContext()
         bridge = FakeFlCoreBridge()
         vault = FakeCryptoVault()
         dataStore = newTestDataStore("ai")
         walletRepo = FakeWalletRepository()
         airdropRepo = FakeAirdropRepository()
-        chatSessionDao =
-            com.secretarrow.flgo.testing
-                .FakeChatSessionDao()
-        repo = AiRepositoryImpl(bridge, vault, dataStore, chatSessionDao, walletRepo, airdropRepo, context)
+        faucetRepo = FakeFaucetRepository()
+        campaignRepo = FakeCampaignRepository()
+        statsRepo = FakeStatsRepository()
+        announcementRepo = FakeAnnouncementRepository()
+        chatSessionDao = FakeChatSessionDao()
+        repo =
+            AiRepositoryImpl(
+                bridge,
+                vault,
+                dataStore,
+                chatSessionDao,
+                walletRepo,
+                airdropRepo,
+                faucetRepo,
+                campaignRepo,
+                statsRepo,
+                announcementRepo,
+                context,
+            )
 
         // The system prompt is built from the fake task progress and the real bundled guide.
         airdropRepo.tasksFlow.value = listOf(testTask(id = "t1"), testTask(id = "t2"))
@@ -270,4 +304,147 @@ class AiRepositoryImplTest {
             assertFalse(repo.testConfig(config))
             assertEquals(listOf(config, config), bridge.aiModelsCalls)
         }
+
+    @Test
+    fun `send runs one tool round then persists the final answer`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(ok(assistantToolCallResponse("call-1", "get_faucet_status")))
+            server.enqueue(ok(assistantTextResponse("The faucet is funded and grants 1 FLOP.")))
+            faucetRepo.statusFlow.value = testFaucetStatusSnapshot()
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                val updated = toolsRepo.send(session.id, "How is the faucet?")
+
+                assertEquals(listOf(AiRole.User, AiRole.Assistant), updated.messages.map { it.role })
+                assertEquals("The faucet is funded and grants 1 FLOP.", updated.messages.last().content)
+                assertEquals(2, server.requestCount)
+                val first = server.takeRequest().body.utf8()
+                assertTrue(first.contains("\"tool_choice\":\"auto\""))
+                assertTrue(first.contains("get_faucet_status"))
+                val second = server.takeRequest().body.utf8()
+                assertTrue(second.contains("\"role\":\"tool\""))
+                assertTrue(second.contains("\"tool_call_id\":\"call-1\""))
+                assertTrue(toolMessageContent(second).contains("\"status\":\"ok\"")) // the tool result fed back
+                assertTrue(faucetRepo.claimCalls.isEmpty()) // read-only: nothing was claimed
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun `a provider that rejects tools retries once without tools and notes it`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .code(400)
+                    .body("""{"error":"unknown parameter: tools"}""")
+                    .build(),
+            )
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                val updated = toolsRepo.send(session.id, "hello")
+
+                assertEquals(
+                    "This model does not support tools — answering from context only.\n\ntest answer",
+                    updated.messages.last().content,
+                )
+                assertEquals(1, server.requestCount) // only the rejected tools call hit the wire
+                assertEquals(1, bridge.aiChatCalls.size) // the retry used the plain bridge path
+                val (_, messages) = bridge.aiChatCalls.single()
+                assertEquals(listOf(AiRole.System, AiRole.User), messages.map { it.role })
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun `the tool loop stops after three iterations when the model keeps requesting tools`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            repeat(3) { index -> server.enqueue(ok(assistantToolCallResponse("call-$index", "get_faucet_status"))) }
+            faucetRepo.statusFlow.value = testFaucetStatusSnapshot()
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                val updated = toolsRepo.send(session.id, "keep going")
+
+                assertEquals(3, server.requestCount) // hard cap: three chat calls, no fourth
+                assertEquals(
+                    "I stopped after 3 rounds of tool lookups. Ask a follow-up question and I will continue from there.",
+                    updated.messages.last().content,
+                )
+                server.takeRequest() // round 1
+                val second = server.takeRequest().body.utf8()
+                assertTrue(second.contains("\"role\":\"tool\"")) // round 1 results fed back
+                val third = server.takeRequest().body.utf8()
+                assertTrue(third.contains("\"role\":\"tool\"")) // round 2 results fed back
+            } finally {
+                server.close()
+            }
+        }
+
+    /** The repo under test with a real [AiClient] pointed at [server] (tool loop active). */
+    private fun repoWithToolClient(server: MockWebServer): AiRepositoryImpl =
+        AiRepositoryImpl(
+            bridge,
+            vault,
+            dataStore,
+            chatSessionDao,
+            walletRepo,
+            airdropRepo,
+            faucetRepo,
+            campaignRepo,
+            statsRepo,
+            announcementRepo,
+            context,
+            AiClient(FlHttp()),
+        )
+
+    private fun toolConfig(server: MockWebServer) =
+        testAiProviderConfig(id = "cfg-tools").copy(
+            type = AiProviderType.Custom,
+            baseUrl = server.url("/v1").toString(),
+        )
+
+    /** Content of the first tool message inside a recorded request body. */
+    private fun toolMessageContent(requestBody: String): String {
+        val messages = (json.parseToJsonElement(requestBody).jsonObject["messages"] as? JsonArray).orEmpty()
+        return messages
+            .filterIsInstance<JsonObject>()
+            .first { (it["role"] as? JsonPrimitive)?.content == "tool" }
+            .let { (it["content"] as? JsonPrimitive)?.content.orEmpty() }
+    }
+
+    private fun ok(body: String): MockResponse =
+        MockResponse
+            .Builder()
+            .code(200)
+            .body(body)
+            .build()
+
+    private fun assistantToolCallResponse(
+        callId: String,
+        toolName: String,
+    ): String =
+        """
+        {"model":"test-model","choices":[{"message":{"role":"assistant","content":null,
+        "tool_calls":[{"id":"$callId","type":"function","function":{"name":"$toolName","arguments":"{}"}}]}}]}
+        """.trimIndent()
+
+    private fun assistantTextResponse(content: String): String =
+        """{"model":"test-model","choices":[{"message":{"role":"assistant","content":"$content"}}]}"""
 }

@@ -1,84 +1,101 @@
-# Flop Native (fl-go) — FLOP Network Airdrop Toolkit for Android
+# FL GO (fl-go) — FLOP Labs Airdrop Intelligence
 
-A native Android companion for the **FLOP Network genesis airdrop** (testnet activity
-now; activity snapshot expected ~late February 2027, genesis Q1 2027). The app helps
-you run honest testnet participation: wallet setup, disciplined faucet use, on-chain
-activity tracking, task completion and AI-assisted research — nothing more, and
-never anything that breaks the anti-sybil rules.
+A native Android companion for the **FLOP Network testnet**: a pure-Kotlin +
+Jetpack Compose app (package `com.secretarrow.flgo`, single `:app` module, Hilt,
+Room, DataStore, WorkManager, Navigation 3, Material 3, OkHttp) for honest
+testnet participation — multi-wallet management, signed faucet claims, campaign
+tracking and AI-assisted research. v1.1.0 is the first feature release of FL GO.
 
-**Flop Native** is the pure-Kotlin edition of the toolkit: no Rust, no JNI. The
-wallet cryptography, Substrate RPC, faucet client, stats client, AI client and DID
-module are implemented in Kotlin and validated byte-exactly against the same test
-vectors the Rust core (`fl`) asserted.
+The FLOP public testnet has been live since 24 November 2026 and is currently
+**officially unscored**: activity today earns no vouchers. Voucher earning starts
+at the publicly announced, finalized activation block of a future runtime upgrade
+(first eligible block 448,897, no backfill, no date announced). FL GO keeps you
+ready and honest for that moment — it never promises rewards and never breaks
+the anti-sybil rules.
 
-> Flop Native is an independent community helper, **not** an official FLOP Labs
-> product. No FLOP token is on sale anywhere; anyone asking for your seed phrase is
-> scamming you. The app never promises eligibility or rewards.
+> **FL GO is an independent community helper, not an official FLOP Labs
+> product.** No FLOP token is on sale anywhere; anyone asking for your seed
+> phrase is scamming you. The app promises no eligibility and no rewards.
 
 ## Features
 
-- **Wallet** — create/import sr25519 wallets (BIP-39, 12/24 words), SS58 addresses
-  (format 42), encrypted seed storage (Android Keystore envelope encryption),
-  hold-to-reveal, QR, balances and nonce via Substrate JSON-RPC, explorer links.
-- **Per-account DID keys** — every wallet owns an Ed25519 `did:key` identity,
-  encrypted like the seed: sign messages locally, build signed technocore chat URLs,
-  verify signatures. The secret never leaves the vault.
-- **Wallet activity log** — balance polling detects on-chain changes (nonce/balance
-  deltas) and records them into a Room database, powering offline activity panels
-  and participation statistics.
-- **Faucet** — live status from `faucet.flop.network/limits` (24h cooldown, daily
-  caps, refill mechanics), captcha-aware claim path with web-faucet fallback,
-  reminders on a configurable cadence.
-- **Network stats** — flopmesh indexers (head block, fee multiplier, ready miners)
-  + the community miner leaderboard + the GPU market snapshot (H100e), with a
-  bundled offline fallback.
-- **Airdrop center** — the genesis campaign card with snapshot countdown, 16
-  tracked tasks (Setup/Daily/Advanced/Safety), anti-sybil rules, honest reward and
-  referral notes (there is no official referral or points program — say no to
-  "FLOP points" scams), AI opportunity insights.
-- **FL Assistant** — OpenAI-compatible chat (OpenRouter, NVIDIA NIM, custom
-  endpoints) with an airdrop-aware system prompt, encrypted API keys, conversation
-  history in Room, and an opt-in background agent that suggests the next best
-  participation action.
-- **Background services** — WorkManager syncs (balances, stats, faucet cadence,
-  daily reminder, AI opportunity watch) with quiet hours and configurable
-  frequency; all periodic work is unique so restarts never stack jobs.
+- **Multi-wallet vault (up to 1000 wallets)** — every wallet has its own BIP-39
+  seed phrase (12/24 words) and sr25519 keys with SS58 format-42 addresses;
+  manual switching (the active wallet is the faucet/dashboard context); batch
+  create 1–50 wallets per batch with progress and cancel; searchable list with
+  count badge; rename, delete with confirm; per-wallet detail (DID, activity,
+  claims, explorer links); encrypted seed storage; duplicate-import detection.
+- **Signed faucet claims** — `FaucetClientV2` mirrors the official
+  `@flop-labs/sdk` agent-claim protocol: `GET /chain` identity check (testnet +
+  D10 genesis) before anything is signed, sr25519 signature over
+  `flop-faucet-agent/v1|<genesis>|<address>|<nonce>`, `POST
+  /v1/testnet/agent-claims`, typed outcomes (Granted / Refused / Unknown /
+  RequiresWeb), retries scheduled at `Retry-After`/`nextEligibleAt`,
+  reconciliation of unknown outcomes with the same signed request, web-faucet
+  fallback for the captcha-gated (Turnstile) chat-starter pool, and per-IP cap
+  awareness.
+- **Airdrop participation center** — campaigns with phase badges (unscored /
+  scored / completed), a personalized checklist over the bundled task catalog
+  (Setup/Daily/Advanced/Safety), announcements detected from the official docs
+  index and GitHub releases, and an honest, local eligibility panel (checklist
+  %, claim counts, detected spend — plus the official statement that the
+  current phase is unscored).
+- **AI assistant with tool-calling** — OpenAI-compatible chat over OpenRouter,
+  NVIDIA NIM or custom endpoints; registered read-only tools (`get_faucet_status`,
+  `get_wallet_overview`, `get_task_progress`, `get_campaigns`,
+  `get_guide_sections`, `get_network_stats`, `get_claim_history`,
+  `get_announcements`, `prepare_faucet_claim`); encrypted API keys; the AI
+  never signs, never claims and never sees seeds.
+- **Network stats** — head block, fee multiplier, ready miners and the
+  community miner leaderboard from the indexers, plus the GPU market snapshot,
+  with a bundled offline fallback.
+- **Background monitoring with quiet hours** — WorkManager jobs for balance sync
+  across all wallets (bounded concurrency), announcement polling, claim
+  reconciliation, faucet-ready one-shots at `nextEligibleAt` and optional
+  auto-claim (opt-in, cap-aware, quiet-hours-aware); all periodic work is
+  unique so restarts never stack jobs.
+- **Dark / light themes** — Material 3 with a system default and a dark-first
+  palette.
+- **Encrypted backup** — explicit, passphrase-protected multi-wallet export
+  (passphrase → PBKDF2 → AES-GCM over JSON with encrypted seeds) with
+  validated import.
 
 ## Architecture
 
 | Path | Contents |
 | --- | --- |
-| `app/src/main/java/com/secretarrow/fl/core/crypto/` | Pure-Kotlin crypto: BIP-39 (+ embedded English wordlist), PBKDF2-HMAC-SHA512 (binary-password exact), sr25519 (schnorrkel Ed25519 expansion), ristretto255/Edwards25519 arithmetic, Ed25519, SS58, Base58, Blake2b, XXH64, did:key |
-| `app/src/main/java/com/secretarrow/fl/core/chain/` | Verified FLOP endpoints, tolerant JSON accessors, planck formatting, Substrate JSON-RPC (System.Account storage), faucet client, stats client |
-| `app/src/main/java/com/secretarrow/fl/core/ai/` | OpenAI-compatible chat client (provider presets, model picker) |
-| `app/src/main/java/com/secretarrow/fl/core/net/` | Shared OkHttp plumbing: Chrome UA, 10s/60s timeouts, one transport retry |
-| `app/src/main/java/com/secretarrow/fl/core/data/` | Models, repositories, Room database (task state, chat sessions, activity events), DataStore settings |
-| `app/src/main/java/com/secretarrow/fl/core/notifications/` | Channels, quiet-hours timing, deep-link notifications |
-| `app/src/main/java/com/secretarrow/fl/feature/` | Compose screens per feature (home, wallet, airdrop, stats, ai, guide, settings) |
-| `app/src/main/java/com/secretarrow/fl/work/` | Hilt workers + central WorkManager scheduling |
-| `docs/content/` | Source of the bundled knowledge base (`guide.json`, `tasks.json`, `stats_fallback.json`) |
+| `app/src/main/java/com/secretarrow/flgo/core/crypto/` | Pure-Kotlin crypto: BIP-39 (+ embedded English wordlist), PBKDF2-HMAC-SHA512 (binary-password exact), sr25519 (schnorrkel Ed25519 expansion) with the full signing stack — Keccak-F1600, STROBE-128, Merlin transcripts, schnorrkel `sign_simple` — ristretto255/Edwards25519 arithmetic, Ed25519, SS58, Base58, Blake2b, XXH64, did:key |
+| `app/src/main/java/com/secretarrow/flgo/core/chain/` | Verified FLOP endpoints, tolerant JSON accessors, planck formatting, Substrate JSON-RPC (System.Account storage), `FaucetClient` + `FaucetClientV2` (signed agent claims), `StatsClient`, `AnnouncementClient` |
+| `app/src/main/java/com/secretarrow/flgo/core/ai/` | `AiClient` — OpenAI-compatible chat (provider presets, model picker, `tools` param) — and `AiTools`, the registered read-only tools |
+| `app/src/main/java/com/secretarrow/flgo/core/net/` | Shared OkHttp plumbing: Chrome UA, 10s/60s timeouts, one transport retry |
+| `app/src/main/java/com/secretarrow/flgo/core/data/` | Models, repositories, Room stores (`WalletDb` multi-wallet vault, `FaucetDb` claim records, `AnnouncementDb`, `FlDatabase`), DataStore settings |
+| `app/src/main/java/com/secretarrow/flgo/core/notifications/` | Channels, quiet-hours timing, deep-link notifications |
+| `app/src/main/java/com/secretarrow/flgo/feature/` | Compose screens per feature (home with faucet card, wallet list/switcher/batch create/detail, airdrop v2, stats, ai, guide, settings) |
+| `app/src/main/java/com/secretarrow/flgo/work/` | Hilt workers + central WorkManager scheduling (balance/stats sync, announcement polling, claim reconciliation, faucet-ready) |
+| `docs/content/` | Source of the bundled knowledge base (`guide.json`, `tasks.json`, `campaigns.json`, `stats_fallback.json`) — mirrored byte-identically into `app/src/main/assets/` |
 
 **Wire contract.** `core/FlCoreBridge.kt` is the seam between features and the
 core: production binds `KotlinFlCore` (pure Kotlin), tests inject fakes. All
-crypto and network clients are separately unit-tested against the sp-core sr25519
-vectors, RFC 8032/9496 vectors, the famous twox128 prefixes and the live-validated
-FLOP endpoints (2026-12-07).
+crypto and network clients are separately unit-tested against the sp-core
+sr25519 vectors, RFC 8032/9496 vectors, the schnorrkel claim vectors and the
+live-validated FLOP endpoints (2026-12-08).
 
 ## Security
 
-- Seed phrases and DID secrets: envelope-encrypted (AES-256-GCM data key wrapped
-  by an AndroidKeyStore master key), never plain text, never logged, never sent
-  anywhere.
-- AI API keys: encrypted with the same vault; masked in the UI.
-- The AI assistant receives read-only context (guide facts, task progress,
-  balances). It never sees seed phrases, never signs anything, and cannot move
-  funds. There is deliberately **no transaction signing** in the app: the FLOP
-  testnet's airdrop-relevant activity (faucet claims, inference spending) happens
-  through the faucet and the model endpoints, and the on-chain trail is verifiable
-  on the explorer.
-- No hardcoded credentials. Release signing material ships as a password-protected
-  archive (`signing/key-sign-apk.zip`); the passwords live only in GitHub Actions
-  secrets and the owner's offline copy. Raw keystores are git-ignored.
+- **Vault first:** seed phrases, DID secrets and API keys only ever pass
+  through `CryptoVault` — envelope-encrypted (AES-256-GCM data key wrapped by an
+  AndroidKeyStore master key), never plain text, never logged, never
+  transmitted off the device.
+- **No key transmission:** the AI assistant receives read-only context (guide
+  facts, task progress, balances, claim states) and its tools are read-only by
+  construction. It never sees seed phrases and cannot move funds.
+- **No signing without confirmation:** the only signature the app ever
+  produces is the faucet agent-claim message, signed locally after the `/chain`
+  identity check, and auto-claim is an explicit opt-in with a clear warning.
+  There is deliberately no general transaction-signing flow.
+- **Network security config:** `res/xml/network_security_config.xml` disables
+  cleartext and documents every contacted domain (testnet RPC, faucet,
+  indexers, GPU market, AI provider endpoints).
 
 ## Build & test (CI only — no local builds)
 
@@ -88,26 +105,45 @@ All builds, tests, signing and releases run through GitHub Actions
 - `android-ci.yml` — ktlint, detekt, Android Lint, unit + Robolectric tests,
   `assembleDebug`; plus a dependencies job (Gradle wrapper validation + full
   dependency resolution).
-- `android-e2e.yml` — instrumented tests on an API 35 arm64 emulator (macOS runner).
+- `android-e2e.yml` — instrumented tests on an API 35 arm64 emulator (macOS
+  runner).
 - `auto-fix.yml` — daily `ktlint -F` commit.
-- `release.yml` — on tag `vX.Y.Z`: unzip the keystore archive (password from the
-  `FL_KEYSIGN_ZIP_PASSWORD` secret), build + sign per-ABI APK splits
-  (arm64-v8a, armeabi-v7a, x86_64 + universal), verify signatures with apksigner,
-  publish the GitHub Release with SHA-256 checksums.
+- `release.yml` — on tag `vX.Y.Z`: unzip the keystore archive (password from
+  the `FL_KEYSIGN_ZIP_PASSWORD` secret), build + sign per-ABI APK splits
+  (arm64-v8a, armeabi-v7a, x86_64 + universal), verify signatures with
+  apksigner, publish the GitHub Release with SHA-256 checksums.
 
 Release secrets: `FL_KEYSIGN_ZIP_PASSWORD`, `FL_STORE_PASSWORD`, `FL_KEY_ALIAS`,
 `FL_KEY_PASSWORD`.
 
-## FLOP Network endpoints (verified live 2026-12-07)
+## Verified FLOP Network endpoints (verified live 2026-12-08)
 
-- RPC: `https://testnet.flop.network/` (FLOP Testnet, ss58Format 42, 18 decimals)
-- Faucet: `https://faucet.flop.network` (GET `/limits`, POST `/v1/testnet/agent-claims`,
-  captcha-gated with web fallback)
-- Indexers: `https://flopmesh.com/api/miners`, `https://flopmesh.com/live`
-- GPU market: `https://gpus.flop.finance/api/snapshot.csv`
-- Explorer: `https://testnet.flopscan.io`
-- Official channels: `https://flop.finance/official`, `https://docs.flop.network`,
-  X `@flop_labs`
+| Purpose | Endpoint |
+| --- | --- |
+| RPC (HTTP / WebSocket) | `https://testnet.flop.network/` / `wss://testnet.flop.network/` — FLOP Testnet, ss58Format 42, 18 decimals, genesis `0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800` |
+| Faucet (+ claim path) | `https://faucet.flop.network` — `GET /chain`, `GET /limits`, `POST /v1/testnet/agent-claims` |
+| Indexers (community) | `https://flopmesh.com/api/miners`, `https://flopmesh.com/live` |
+| GPU market | `https://gpus.flop.finance/api/snapshot.csv` |
+| Explorer | `https://testnet.flopscan.io` |
+| Docs | `https://docs.flop.network` |
+| Official channels | `https://flop.finance`, `https://flop.finance/official`, X `@flop_labs` (`https://x.com/flop_labs`), `https://github.com/flop-labs/network` |
+
+## Honest disclaimer
+
+- FL GO is a **community app**, not an official FLOP Labs product. Official
+  sources are `flop.finance`, `docs.flop.network`, `flop.finance/official`,
+  X `@flop_labs` and `github.com/flop-labs/network` — verify anything
+  decisive there first.
+- The testnet's current phase is **officially unscored**: activity today earns
+  no vouchers. Earning starts only at the publicly announced, finalized
+  activation block of a future runtime upgrade (first eligible block 448,897);
+  no date has been announced and there is no backfill.
+- The app **promises no rewards and no eligibility**. Snapshot/genesis dates
+  that circulate (around late February 2027 / Q1 2027) are community estimates,
+  not official dates, and are labeled as such wherever they appear.
+- Testnet FLOP has no monetary value, no mainnet FLOP token is launched or
+  tradable, and there is no official points, leaderboard or referral program
+  yet. Say no to "FLOP points" scams.
 
 ## License
 

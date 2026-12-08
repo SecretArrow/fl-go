@@ -38,6 +38,16 @@ object AiContext {
             appendLine("- Discourage wash-spending, self-mining and wallet-splitting: they are banned on-chain and can void airdrop eligibility.")
             appendLine("- Recommend only genuine testnet activity: real transactions, real chat participation, real task completion.")
             appendLine("- Answer in short, concrete English and name the exact next step inside the app when you can.")
+            appendLine(
+                "- Use the available tools to fetch live app data (faucet status, wallets, tasks, campaigns, guide, network " +
+                    "stats, claim history, announcements) before answering factual questions about the user's situation.",
+            )
+            appendLine(
+                "- prepare_faucet_claim builds a plan only: the user confirms every claim in the Wallet tab — you never " +
+                    "claim, sign or move funds.",
+            )
+            appendLine("- Be honest about rewards: never promise airdrop amounts or dates; label unofficial figures as estimates.")
+            appendLine("- All tools are read-only: seed phrases, private keys and DID secrets are never visible to you.")
             appendLine()
             appendLine("Guide facts:")
             if (guide != null && guide.sections.isNotEmpty()) {

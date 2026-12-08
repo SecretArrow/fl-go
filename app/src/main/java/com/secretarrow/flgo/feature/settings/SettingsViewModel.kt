@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AppSettings
+import com.secretarrow.flgo.core.data.model.ThemeMode
 import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -187,6 +188,30 @@ class SettingsViewModel
         fun setCustomRpcUrl(url: String) =
             updateSettings {
                 it.copy(customRpcUrl = url.trim().takeIf { trimmed -> trimmed.isNotEmpty() })
+            }
+
+        /** Persists the theme choice (System follows the device setting). */
+        fun setThemeMode(mode: ThemeMode) =
+            updateSettings {
+                it.copy(themeMode = mode)
+            }
+
+        /** Faucet-ready alerts for the active wallet. */
+        fun setFaucetReadyAlerts(enabled: Boolean) =
+            updateSettings {
+                it.copy(notifications = it.notifications.copy(faucetReadyAlerts = enabled))
+            }
+
+        /** New-announcement alerts (docs changes, releases, faucet events). */
+        fun setAnnouncementAlerts(enabled: Boolean) =
+            updateSettings {
+                it.copy(notifications = it.notifications.copy(announcementAlerts = enabled))
+            }
+
+        /** Opt-in auto-claim for the active wallet (never for captcha-gated pools). */
+        fun setAutoClaim(enabled: Boolean) =
+            updateSettings {
+                it.copy(notifications = it.notifications.copy(autoClaimEnabled = enabled))
             }
 
         fun setReminderTime(

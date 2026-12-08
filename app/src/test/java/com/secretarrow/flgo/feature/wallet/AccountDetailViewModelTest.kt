@@ -1,12 +1,15 @@
 package com.secretarrow.flgo.feature.wallet
 
 import androidx.lifecycle.SavedStateHandle
+import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flgo.testing.FakeActivityRepository
+import com.secretarrow.flgo.testing.FakeFaucetRepository
 import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.MainDispatcherRule
 import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
 import com.secretarrow.flgo.testing.networkError
 import com.secretarrow.flgo.testing.testAccount
+import com.secretarrow.flgo.testing.testClaimRecord
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -22,6 +25,10 @@ class AccountDetailViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val walletRepo = FakeWalletRepository()
+    private val faucetRepo = FakeFaucetRepository()
+
+    private fun vmFor(id: String): AccountDetailViewModel =
+        AccountDetailViewModel(walletRepo, FakeActivityRepository(), faucetRepo, SavedStateHandle(mapOf("accountId" to id)))
 
     @Test
     fun `content shows the account and whether it is active`() =
@@ -30,7 +37,7 @@ class AccountDetailViewModelTest {
             val a2 = testAccount(id = "acc-2")
             walletRepo.accountsFlow.value = listOf(a1, a2)
             walletRepo.activeIdFlow.value = "acc-1"
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "acc-2")))
+            val vm = vmFor("acc-2")
 
             advanceUntilIdle()
             val state = content(vm)
@@ -44,7 +51,7 @@ class AccountDetailViewModelTest {
     fun `a missing account resolves to NotFound`() =
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "nope")))
+            val vm = vmFor("nope")
 
             advanceUntilIdle()
 
@@ -57,7 +64,7 @@ class AccountDetailViewModelTest {
             val a1 = testAccount(id = "acc-1")
             val a2 = testAccount(id = "acc-2")
             walletRepo.accountsFlow.value = listOf(a1, a2)
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle())
+            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), faucetRepo, SavedStateHandle())
             vm.setAccountId("acc-2")
 
             advanceUntilIdle()
@@ -69,7 +76,7 @@ class AccountDetailViewModelTest {
     fun `refreshBalance success clears the refreshing flag`() =
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "acc-1")))
+            val vm = vmFor("acc-1")
 
             advanceUntilIdle()
             vm.refreshBalance()
@@ -86,7 +93,7 @@ class AccountDetailViewModelTest {
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
             walletRepo.refreshBalanceError = networkError()
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "acc-1")))
+            val vm = vmFor("acc-1")
 
             advanceUntilIdle()
             vm.refreshBalance()
@@ -100,7 +107,7 @@ class AccountDetailViewModelTest {
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
             walletRepo.seeds["acc-1"] = TEST_MNEMONIC_12
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "acc-1")))
+            val vm = vmFor("acc-1")
 
             advanceUntilIdle()
             vm.onSeedHoldStarted()
@@ -123,7 +130,7 @@ class AccountDetailViewModelTest {
     fun `setActive records the account switch`() =
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "acc-1")))
+            val vm = vmFor("acc-1")
 
             advanceUntilIdle()
             vm.setActive()
@@ -137,7 +144,7 @@ class AccountDetailViewModelTest {
     fun `delete asks for confirmation and removes the account`() =
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
-            val vm = AccountDetailViewModel(walletRepo, FakeActivityRepository(), SavedStateHandle(mapOf("accountId" to "acc-1")))
+            val vm = vmFor("acc-1")
 
             advanceUntilIdle()
             vm.requestDelete()
@@ -152,6 +159,28 @@ class AccountDetailViewModelTest {
             advanceUntilIdle()
 
             assertEquals(listOf("acc-1"), walletRepo.deleteCalls)
+        }
+
+    @Test
+    fun `faucet claim history is exposed for the account`() =
+        runTest {
+            walletRepo.accountsFlow.value = listOf(testAccount(id = "acc-1"))
+            faucetRepo.claimsByAccount.value =
+                mapOf(
+                    "acc-1" to
+                        listOf(
+                            testClaimRecord(kind = ClaimOutcomeKind.Granted, amountFlop = 10, requestedAtEpochMs = 200L),
+                            testClaimRecord(kind = ClaimOutcomeKind.Refused, reason = "daily_cap", requestedAtEpochMs = 100L),
+                        ),
+                )
+            val vm = vmFor("acc-1")
+
+            advanceUntilIdle()
+            val claims = content(vm).claims
+
+            assertEquals(2, claims.size)
+            assertEquals(ClaimOutcomeKind.Granted, claims.first().kind)
+            assertEquals(ClaimOutcomeKind.Refused, claims.last().kind)
         }
 
     private suspend fun content(vm: AccountDetailViewModel): AccountDetailUiState.Content = vm.uiState.first { it is AccountDetailUiState.Content && !it.refreshing } as AccountDetailUiState.Content

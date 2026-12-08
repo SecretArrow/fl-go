@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.secretarrow.flgo.MainActivity
 import com.secretarrow.flgo.R
+import com.secretarrow.flgo.core.util.Formatters
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,6 +43,45 @@ interface Notifier {
 
     fun postAiInsight(enabled: Boolean)
 
+    /**
+     * "Your faucet claim window is open" alert for the active wallet
+     * (faucet channel, fl://wallet). Posted by the faucet ready worker.
+     */
+    fun postFaucetReadyWindow(enabled: Boolean) {
+        // No-op default: lets hand-written Notifier doubles stay
+        // source-compatible while SystemNotifier provides the real posting.
+    }
+
+    /**
+     * "Auto-claim granted" outcome alert (faucet channel, fl://wallet).
+     * [amountFlop] is the granted amount in FLOP.
+     */
+    fun postFaucetGranted(
+        enabled: Boolean,
+        amountFlop: Long,
+    ) {
+        // No-op default: lets hand-written Notifier doubles stay
+        // source-compatible while SystemNotifier provides the real posting.
+    }
+
+    /** "Auto-claim failed" outcome alert (faucet channel, fl://wallet). */
+    fun postFaucetClaimFailed(enabled: Boolean) {
+        // No-op default: lets hand-written Notifier doubles stay
+        // source-compatible while SystemNotifier provides the real posting.
+    }
+
+    /**
+     * "N ecosystem updates" alert (alerts channel, fl://airdrop).
+     * [count] is the number of newly detected announcements.
+     */
+    fun postAnnouncements(
+        enabled: Boolean,
+        count: Int,
+    ) {
+        // No-op default: lets hand-written Notifier doubles stay
+        // source-compatible while SystemNotifier provides the real posting.
+    }
+
     fun cancelAll()
 }
 
@@ -56,6 +96,10 @@ object NotifIds {
     const val ID_SNAPSHOT = 1003
     const val ID_SYNC = 1004
     const val ID_AI_INSIGHT = 1005
+    const val ID_FAUCET_READY = 1006
+    const val ID_FAUCET_GRANTED = 1007
+    const val ID_FAUCET_CLAIM_FAILED = 1008
+    const val ID_ANNOUNCEMENTS = 1009
 }
 
 /**
@@ -192,6 +236,56 @@ class SystemNotifier
                 NotifIds.CHANNEL_ALERTS,
                 context.getString(R.string.notif_ai_title),
                 context.getString(R.string.notif_ai_text),
+                "airdrop",
+            )
+        }
+
+        override fun postFaucetReadyWindow(enabled: Boolean) {
+            if (!enabled) return
+            post(
+                NotifIds.ID_FAUCET_READY,
+                NotifIds.CHANNEL_FAUCET,
+                context.getString(R.string.notif_faucet_ready_title),
+                context.getString(R.string.notif_faucet_ready_text),
+                "wallet",
+            )
+        }
+
+        override fun postFaucetGranted(
+            enabled: Boolean,
+            amountFlop: Long,
+        ) {
+            if (!enabled) return
+            post(
+                NotifIds.ID_FAUCET_GRANTED,
+                NotifIds.CHANNEL_FAUCET,
+                context.getString(R.string.notif_faucet_granted_title),
+                context.getString(R.string.notif_faucet_granted_text, Formatters.formatFlop(amountFlop.toString())),
+                "wallet",
+            )
+        }
+
+        override fun postFaucetClaimFailed(enabled: Boolean) {
+            if (!enabled) return
+            post(
+                NotifIds.ID_FAUCET_CLAIM_FAILED,
+                NotifIds.CHANNEL_FAUCET,
+                context.getString(R.string.notif_faucet_claim_failed_title),
+                context.getString(R.string.notif_faucet_claim_failed_text),
+                "wallet",
+            )
+        }
+
+        override fun postAnnouncements(
+            enabled: Boolean,
+            count: Int,
+        ) {
+            if (!enabled) return
+            post(
+                NotifIds.ID_ANNOUNCEMENTS,
+                NotifIds.CHANNEL_ALERTS,
+                context.getString(R.string.notif_announcements_title),
+                context.getString(R.string.notif_announcements_text, count),
                 "airdrop",
             )
         }

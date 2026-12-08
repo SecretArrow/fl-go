@@ -28,8 +28,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
+import com.secretarrow.flgo.core.data.model.ClaimRecord
+import com.secretarrow.flgo.core.data.model.FaucetClaimState
 import com.secretarrow.flgo.core.designsystem.AddressChip
 import com.secretarrow.flgo.core.designsystem.BannerSeverity
 import com.secretarrow.flgo.core.designsystem.EmptyState
@@ -51,6 +56,7 @@ import com.secretarrow.flgo.core.designsystem.InlineBanner
 import com.secretarrow.flgo.core.designsystem.LoadingState
 import com.secretarrow.flgo.core.designsystem.MonoFamily
 import com.secretarrow.flgo.core.designsystem.QrCode
+import com.secretarrow.flgo.core.designsystem.SecureReveal
 import com.secretarrow.flgo.core.designsystem.SectionHeader
 import com.secretarrow.flgo.core.designsystem.StatCard
 import com.secretarrow.flgo.core.util.BackupExporter
@@ -60,6 +66,9 @@ import com.secretarrow.flgo.nav.Nav
 import kotlinx.coroutines.delay
 
 private const val EXPLORER_URL = "https://testnet.flopscan.io"
+
+/** Explorer page of one account. */
+private fun explorerAccountUrl(address: String): String = "$EXPLORER_URL/account/$address"
 
 /**
  * Account detail: identity + QR, balance stats, hold-to-reveal recovery phrase
@@ -104,6 +113,7 @@ private fun AccountDetailContent(
 ) {
     val context = LocalContext.current
     val account = state.account
+    val nowMs by rememberNowEpochMs()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -186,7 +196,7 @@ private fun AccountDetailContent(
                     copied = true
                     copyToClipboard(context, account.address)
                 })
-                FlTextButton(text = "View on explorer", onClick = { nav.openExternal(EXPLORER_URL) })
+                FlTextButton(text = "View on explorer", onClick = { nav.openExternal(explorerAccountUrl(account.address)) })
             }
             PublicKeyRow(publicKeyHex = account.publicKeyHex, onCopy = {
                 copied = true
@@ -230,6 +240,10 @@ private fun AccountDetailContent(
             )
         }
 
+        // Faucet claim state + history for this wallet
+        FaucetClaimStateCard(claimState = account.claimState, nowMs = nowMs)
+        ClaimsHistoryCard(claims = state.claims, onOpenExplorer = { url -> nav.openExternal(url) })
+
         // Per-account DID identity (ed25519 did:key, encrypted like the seed)
         DidIdentityCard(
             state = state,
@@ -240,7 +254,7 @@ private fun AccountDetailContent(
         // Wallet activity (offline log from balance polling + in-app events)
         WalletActivityCard(
             activity = state.activity,
-            explorerUrl = EXPLORER_URL,
+            explorerUrl = explorerAccountUrl(account.address),
             onOpenExternal = { url -> nav.openExternal(url) },
         )
 
@@ -256,9 +270,6 @@ private fun AccountDetailContent(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onPress = {
@@ -271,21 +282,54 @@ private fun AccountDetailContent(
                             },
                         )
                     },
-            contentAlignment = Alignment.Center,
         ) {
             val seed = state.seed
             if (state.seedVisible && seed != null) {
-                Text(
-                    text = seed,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFamily),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(16.dp),
+                // The phrase only exists in memory while held; SecureReveal adds its
+                // own gate (biometric / hold) in front of the plaintext.
+                SecureReveal(
+                    revealLabel = "Hold to reveal recovery phrase",
+                    secretContent = {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceVariant,
+                                        RoundedCornerShape(16.dp),
+                                    ).border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(16.dp),
+                                    ).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = seed,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFamily),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                            FlTextButton(
+                                text = "Copy phrase",
+                                onClick = {
+                                    copied = true
+                                    copyToClipboard(context, seed)
+                                },
+                            )
+                        }
+                    },
                 )
             } else {
                 Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Lock,
@@ -304,12 +348,6 @@ private fun AccountDetailContent(
                     )
                 }
             }
-        }
-        if (state.seedVisible && state.seed != null) {
-            RevealActions(onCopy = {
-                copied = true
-                copyToClipboard(context, state.seed!!)
-            })
         }
 
         // Encrypted backup export (share sheet)
@@ -332,18 +370,181 @@ private fun AccountDetailContent(
     }
 }
 
-/** Copy affordance shown only while the phrase is revealed under the finger. */
+/** Claim-state card: countdown to eligibility, lifetime granted, refill estimate. */
 @Composable
-private fun RevealActions(onCopy: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlTextButton(text = "Copy phrase", onClick = onCopy)
+private fun FaucetClaimStateCard(
+    claimState: FaucetClaimState?,
+    nowMs: Long,
+) {
+    SectionHeader(title = "Faucet", subtitle = "Claim state for this wallet")
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (claimState == null) {
+            InlineBanner(
+                text = "No faucet claims recorded for this wallet yet.",
+                severity = BannerSeverity.Info,
+            )
+            return@Column
+        }
+        val remaining = (claimState.nextEligibleAtEpochMs ?: 0L) - nowMs
+        val ready = remaining <= 0L
+        Text(
+            text =
+                if (ready) {
+                    "Ready to claim — eligible now"
+                } else {
+                    "Next eligibility in ${Formatters.formatCountdown(remaining)}"
+                },
+            style = MaterialTheme.typography.titleSmall,
+            color = if (ready) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Lifetime granted",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "${claimState.lifetimeGrantedFlop} FLOP",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFamily),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Claims",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "${claimState.claimCount}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFamily),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        // Honest, local estimate — the faucet makes the final call.
+        Text(
+            text =
+                when (claimState.refillEligible) {
+                    true -> "spend detected — refill pool"
+                    false -> "no spend detected yet — starter rules apply"
+                    null -> "spend detection pending"
+                },
+            style = MaterialTheme.typography.labelMedium,
+            color =
+                if (claimState.refillEligible == true) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            modifier =
+                Modifier
+                    .background(
+                        MaterialTheme.colorScheme.surfaceVariant,
+                        RoundedCornerShape(8.dp),
+                    ).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
+}
+
+/** Faucet claim history: typed outcome chips with amount, reason and time. */
+@Composable
+private fun ClaimsHistoryCard(
+    claims: List<ClaimRecord>,
+    onOpenExplorer: (String) -> Unit,
+) {
+    if (claims.isEmpty()) return
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Claim history",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        claims.take(10).forEach { record ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClaimOutcomeChip(kind = record.kind)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val amount = record.amountFlop
+                    val detail =
+                        when {
+                            amount != null -> "Granted $amount FLOP"
+                            record.reason != null -> "Refused (${record.reason})"
+                            else -> record.kind.name
+                        }
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = Formatters.formatRelativeTime(record.requestedAtEpochMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (record.txHash != null) {
+                FlTextButton(
+                    text = "View grant on explorer",
+                    onClick = { onOpenExplorer(explorerAccountUrl(record.address)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimOutcomeChip(kind: ClaimOutcomeKind) {
+    val (label, color) =
+        when (kind) {
+            ClaimOutcomeKind.Granted -> "Granted" to MaterialTheme.colorScheme.tertiary
+            ClaimOutcomeKind.Refused -> "Refused" to MaterialTheme.colorScheme.error
+            ClaimOutcomeKind.Unknown -> "Unknown" to MaterialTheme.colorScheme.primary
+            ClaimOutcomeKind.RequiresWeb -> "RequiresWeb" to MaterialTheme.colorScheme.primary
+        }
     Text(
-        text = "The clipboard copy is available while you keep holding the card — copy it now if you need it.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier =
+            Modifier
+                .background(color.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }
+
+/** One-second wall-clock ticker for the countdowns (UI-only, no VM clock). */
+@Composable
+private fun rememberNowEpochMs(): State<Long> =
+    produceState(initialValue = Formatters.epochOfNow()) {
+        while (true) {
+            delay(1_000)
+            value = Formatters.epochOfNow()
+        }
+    }
 
 /** Truncated public key with a copy affordance. */
 @Composable

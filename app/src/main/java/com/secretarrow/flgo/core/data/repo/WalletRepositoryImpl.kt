@@ -7,98 +7,114 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.FlCoreException
 import com.secretarrow.flgo.core.crypto.CryptoVault
+import com.secretarrow.flgo.core.crypto.WalletKeys
 import com.secretarrow.flgo.core.data.db.ActivityEventDao
 import com.secretarrow.flgo.core.data.db.ActivityEventEntity
+import com.secretarrow.flgo.core.data.db.WalletAccountEntity
+import com.secretarrow.flgo.core.data.db.WalletDao
+import com.secretarrow.flgo.core.data.db.WalletSecretEntity
+import com.secretarrow.flgo.core.data.model.AccountBalance
 import com.secretarrow.flgo.core.data.model.DidKey
+import com.secretarrow.flgo.core.data.model.FaucetClaimState
 import com.secretarrow.flgo.core.data.model.WalletAccount
-import java.util.Base64
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.yield
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+private val json = Json { ignoreUnknownKeys = true }
+
+private val WHITESPACE = Regex("\\s+")
+
 /**
- * DataStore-backed [WalletRepository]. Storage layout:
- * - account list: one JSON array under [KEY_ACCOUNTS] (balance cached inline);
- * - active account id: [KEY_ACTIVE_ID], falling back to the first account;
- * - seed phrases: per-account Base64 blobs under "seed_<id>", encrypted at rest
- *   with the Android Keystore via [CryptoVault] — never plain text;
- * - per-account DID keys: encrypted blobs under "did_<id>", created lazily via
- *   the core's Ed25519 did:key module (each wallet owns its own identity).
+ * Room-backed [WalletRepository] for up to [WalletRepository.MAX_WALLETS]
+ * wallets, each with its own seed phrase. Storage layout:
+ * - `wallet_account` rows hold identity, display order and the cached balance
+ *   and faucet claim state, so updating one wallet is one row update — never
+ *   a whole-list rewrite;
+ * - `wallet_secret` rows hold the vault-encrypted seed blob plus the optional
+ *   vault-encrypted DID blob, created together with the account in one Room
+ *   transaction (`insertWalletWithSecret`);
+ * - DataStore keeps ONLY the active account id ([KEY_ACTIVE_ID]); when that id
+ *   is missing (or stale after a delete) the active wallet falls back to the
+ *   first account.
  *
- * No Android UI dependencies: DataStore, vault, bridge and the activity DAO
- * are injectable so the class is fully unit-testable with fakes.
+ * Batch creation generates one fresh BIP39 mnemonic per wallet, inserts each
+ * wallet in its own transaction, yields between chunks so the caller can
+ * cancel, and never steals the active wallet. No Android UI dependencies:
+ * the Room DAOs, vault, bridge and DataStore are injectable, so the class is
+ * fully unit-testable with fakes.
  */
 @Singleton
 class WalletRepositoryImpl
     @Inject
     constructor(
+        private val walletDao: WalletDao,
         private val bridge: FlCoreBridge,
         private val vault: CryptoVault,
         private val dataStore: DataStore<Preferences>,
         private val activityDao: ActivityEventDao,
     ) : WalletRepository {
         override val accounts: Flow<List<WalletAccount>> =
-            dataStore.data
-                .map { prefs -> decodeAccounts(prefs[KEY_ACCOUNTS]) }
+            walletDao.observeAll().map { rows -> rows.map { it.toModel() } }
 
         override val activeAccount: Flow<WalletAccount?> =
-            dataStore.data
-                .map { prefs ->
-                    val list = decodeAccounts(prefs[KEY_ACCOUNTS])
-                    val activeId = prefs[KEY_ACTIVE_ID]
-                    list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
-                }
+            combine(accounts, dataStore.data) { list, prefs ->
+                val activeId = prefs[KEY_ACTIVE_ID]
+                list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
+            }
 
         override suspend fun createWallet(
             name: String,
             words: Int,
         ): WalletAccount {
             val mnemonic = bridge.generateMnemonic(words)
-            val address = bridge.importWallet(mnemonic)
-            val account = storeAccount(name, mnemonic, address)
+            val account = storeAccount(name, mnemonic, words)
+            setActive(account.id)
             activityDao.insert(
-                ActivityEventEntity(
-                    accountId = account.id,
-                    address = account.address,
-                    kind = ActivityKinds.WALLET_CREATED,
-                    detail = "Wallet created in the app",
-                    freeFlop = null,
-                    nonce = null,
-                    occurredAt = System.currentTimeMillis(),
-                ),
+                walletEvent(account.id, account.address, ActivityKinds.WALLET_CREATED, "Wallet created in the app"),
             )
             return account
         }
 
-        /**
-         * Temporary DataStore-backed batch create (wave-0 shim). The Room-backed
-         * rework (ARCHITECTURE_DELTA module C) replaces this with chunked
-         * transactions; until then this reuses [createWallet] without stealing
-         * the active wallet, enforcing [WalletRepository.MAX_WALLETS].
-         */
         override suspend fun createWallets(
             count: Int,
             words: Int,
             namePrefix: String,
         ): List<WalletAccount> {
             require(count >= 1) { "count must be at least 1" }
-            val previousActive = dataStore.data.first()[KEY_ACTIVE_ID]
-            val created = mutableListOf<WalletAccount>()
-            try {
-                repeat(count) {
-                    val existing = decodeAccounts(dataStore.data.first()[KEY_ACCOUNTS]).size
-                    check(existing < WalletRepository.MAX_WALLETS) { "Wallet limit reached (${WalletRepository.MAX_WALLETS})" }
-                    val name = if (namePrefix.isBlank()) "Account ${existing + 1}" else "$namePrefix ${existing + 1}"
-                    created += createWallet(name, words)
-                }
-            } finally {
-                previousActive?.let { setActive(it) }
+            // Cap check up-front so the caller learns the remaining allowance.
+            val existing = walletDao.count()
+            val allowance = WalletRepository.MAX_WALLETS - existing
+            if (count > allowance) {
+                throw FlCoreException(
+                    "Wallet limit reached (${WalletRepository.MAX_WALLETS}); remaining allowance: $allowance",
+                )
             }
+            val prefix = namePrefix.trim().ifBlank { "Account" }
+            val shouldActivateFirst = existing == 0
+            val created = mutableListOf<WalletAccount>()
+            for (index in 0 until count) {
+                val mnemonic = bridge.generateMnemonic(words)
+                val account =
+                    try {
+                        storeAccount("$prefix ${existing + index + 1}", mnemonic, words)
+                    } catch (duplicate: FlCoreException) {
+                        // Same address twice (astronomically unlikely with fresh
+                        // BIP39 entropy) — skip this one and keep going.
+                        continue
+                    }
+                if (shouldActivateFirst && created.isEmpty()) setActive(account.id)
+                created += account
+                if (created.isNotEmpty() && created.size % INSERT_CHUNK == 0) yield()
+            }
+            recordBatchActivity(count, words, created)
             return created
         }
 
@@ -107,18 +123,10 @@ class WalletRepositoryImpl
             mnemonic: String,
         ): WalletAccount {
             if (!bridge.verifyMnemonic(mnemonic)) throw FlCoreException("Invalid recovery phrase")
-            val address = bridge.importWallet(mnemonic)
-            val account = storeAccount(name, mnemonic, address)
+            val account = storeAccount(name, mnemonic, countWords(mnemonic))
+            setActive(account.id)
             activityDao.insert(
-                ActivityEventEntity(
-                    accountId = account.id,
-                    address = account.address,
-                    kind = ActivityKinds.WALLET_IMPORTED,
-                    detail = "Recovery phrase imported",
-                    freeFlop = null,
-                    nonce = null,
-                    occurredAt = System.currentTimeMillis(),
-                ),
+                walletEvent(account.id, account.address, ActivityKinds.WALLET_IMPORTED, "Recovery phrase imported"),
             )
             return account
         }
@@ -131,77 +139,53 @@ class WalletRepositoryImpl
             id: String,
             name: String,
         ) {
-            dataStore.edit { prefs ->
-                val list = decodeAccounts(prefs[KEY_ACCOUNTS])
-                prefs[KEY_ACCOUNTS] =
-                    json.encodeToString(
-                        list.map {
-                            if (it.id == id) {
-                                it.copy(name = name.trim().ifBlank { it.name })
-                            } else {
-                                it
-                            }
-                        },
-                    )
-            }
+            val trimmed = name.trim()
+            if (trimmed.isNotEmpty()) walletDao.rename(id, trimmed)
         }
 
-        override suspend fun walletCount(): Int = decodeAccounts(dataStore.data.first()[KEY_ACCOUNTS]).size
+        override suspend fun walletCount(): Int = walletDao.count()
 
         override suspend fun delete(id: String) {
-            dataStore.edit { prefs ->
-                prefs[KEY_ACCOUNTS] =
-                    json.encodeToString(
-                        decodeAccounts(prefs[KEY_ACCOUNTS]).filterNot { it.id == id },
-                    )
-                prefs.remove(seedKey(id))
-                prefs.remove(didKey(id))
-                if (prefs[KEY_ACTIVE_ID] == id) prefs.remove(KEY_ACTIVE_ID)
+            walletDao.delete(id)
+            walletDao.deleteSecret(id)
+            if (dataStore.data.first()[KEY_ACTIVE_ID] == id) {
+                dataStore.edit { prefs -> prefs.remove(KEY_ACTIVE_ID) }
             }
             activityDao.clearForAccount(id)
         }
 
         override suspend fun revealMnemonic(id: String): String {
-            val blob =
-                dataStore.data.first()[seedKey(id)]
+            val secret =
+                walletDao.getSecret(id)
                     ?: throw FlCoreException("No recovery phrase stored for this account")
-            return String(vault.decrypt(Base64.getDecoder().decode(blob)), Charsets.UTF_8)
+            return String(vault.decrypt(secret.seedBlob), Charsets.UTF_8)
         }
 
         override suspend fun refreshBalance(id: String): WalletAccount {
-            val current = getAccount(id) ?: throw FlCoreException("Account not found")
+            val current = walletDao.get(id) ?: throw FlCoreException("Account not found")
             val balance = bridge.balance(current.address)
-            dataStore.edit { prefs ->
-                prefs[KEY_ACCOUNTS] =
-                    json.encodeToString(
-                        decodeAccounts(prefs[KEY_ACCOUNTS]).map { if (it.id == id) it.copy(balance = balance) else it },
-                    )
-            }
-            recordBalanceActivity(id, current, balance)
-            return current.copy(balance = balance)
+            walletDao.updateBalance(
+                id = id,
+                freeFlop = balance.freeFlop,
+                reservedFlop = balance.reservedFlop,
+                nonce = balance.nonce,
+                updatedAt = System.currentTimeMillis(),
+            )
+            val previous = current.toModel()
+            recordBalanceActivity(id, previous, balance)
+            return previous.copy(balance = balance)
         }
 
-        override suspend fun getAccount(id: String): WalletAccount? =
-            dataStore.data
-                .first()[KEY_ACCOUNTS]
-                ?.let { decodeAccounts(it) }
-                ?.firstOrNull { it.id == id }
+        override suspend fun getAccount(id: String): WalletAccount? = walletDao.get(id)?.toModel()
 
         override suspend fun did(id: String): DidKey {
-            dataStore.data.first()[didKey(id)]?.let { blob ->
+            walletDao.getSecret(id)?.didBlob?.let { blob ->
                 runCatching {
-                    json.decodeFromString<DidKey>(
-                        String(vault.decrypt(Base64.getDecoder().decode(blob)), Charsets.UTF_8),
-                    )
+                    json.decodeFromString<DidKey>(String(vault.decrypt(blob), Charsets.UTF_8))
                 }.getOrNull()?.let { return it }
             }
             val key = bridge.createDid()
-            dataStore.edit { prefs ->
-                prefs[didKey(id)] =
-                    Base64
-                        .getEncoder()
-                        .encodeToString(vault.encrypt(json.encodeToString(key).toByteArray(Charsets.UTF_8)))
-            }
+            walletDao.updateDidBlob(id, vault.encrypt(json.encodeToString(key).toByteArray(Charsets.UTF_8)))
             return key
         }
 
@@ -226,7 +210,7 @@ class WalletRepositoryImpl
         private suspend fun recordBalanceActivity(
             id: String,
             previous: WalletAccount,
-            balance: com.secretarrow.flgo.core.data.model.AccountBalance,
+            balance: AccountBalance,
         ) {
             // The first observed balance (baseline == null) establishes the
             // baseline silently; only *changes* afterwards are logged.
@@ -258,53 +242,129 @@ class WalletRepositoryImpl
         }
 
         /**
-         * Persists a new account plus its encrypted seed. The account list JSON and
-         * the encrypted blob are written in one atomic [edit] so they can never drift
-         * apart. The new account becomes the active one (standard wallet UX).
+         * Persists one new wallet account plus its vault-encrypted seed in a
+         * single Room transaction and returns the stored model. The address
+         * pre-check keeps the duplicate error typed (`wallet_account.address`
+         * is UNIQUE in the schema as the hard guarantee).
          */
         private suspend fun storeAccount(
             name: String,
             mnemonic: String,
-            address: String,
+            wordCount: Int,
         ): WalletAccount {
-            val encrypted = Base64.getEncoder().encodeToString(vault.encrypt(mnemonic.toByteArray(Charsets.UTF_8)))
-            // The pure-Kotlin core derives the sr25519 public key locally, so the
-            // account record stores the real key (the Rust version reserved it).
-            val publicKeyHex =
-                runCatching {
-                    com.secretarrow.flgo.core.crypto.WalletKeys
-                        .importWallet(mnemonic)
-                        .publicKeyHex
-                }.getOrDefault("")
-            var created: WalletAccount? = null
-            dataStore.edit { prefs ->
-                val existing = decodeAccounts(prefs[KEY_ACCOUNTS])
-                if (existing.any { it.address == address }) throw FlCoreException("This wallet is already on this device")
-                val account =
-                    WalletAccount(
-                        id = UUID.randomUUID().toString(),
-                        name = name.trim().ifBlank { "Account ${existing.size + 1}" },
-                        address = address,
-                        publicKeyHex = publicKeyHex,
-                        createdAt = System.currentTimeMillis(),
-                    )
-                prefs[KEY_ACCOUNTS] = json.encodeToString(existing + account)
-                prefs[seedKey(account.id)] = encrypted
-                prefs[KEY_ACTIVE_ID] = account.id
-                created = account
+            val address = bridge.importWallet(mnemonic)
+            if (walletDao.getByAddress(address) != null) {
+                throw FlCoreException("This wallet is already on this device")
             }
-            return created ?: throw FlCoreException("Wallet could not be stored")
+            // The pure-Kotlin core derives the sr25519 public key locally, so
+            // the row stores the real key; a phrase the local derivation cannot
+            // read still yields a usable wallet with an empty key.
+            val publicKeyHex =
+                runCatching { WalletKeys.importWallet(mnemonic).publicKeyHex }.getOrDefault("")
+            val id = UUID.randomUUID().toString()
+            val entity =
+                WalletAccountEntity(
+                    id = id,
+                    name = name.trim().ifBlank { "Account ${walletDao.count() + 1}" },
+                    address = address,
+                    publicKeyHex = publicKeyHex,
+                    mnemonicWordCount = wordCount,
+                    createdAt = System.currentTimeMillis(),
+                    orderIndex = walletDao.nextOrderIndex(),
+                )
+            val secret =
+                WalletSecretEntity(
+                    accountId = id,
+                    seedBlob = vault.encrypt(mnemonic.toByteArray(Charsets.UTF_8)),
+                )
+            walletDao.insertWalletWithSecret(entity, secret)
+            return entity.toModel()
         }
 
-        private fun decodeAccounts(raw: String?): List<WalletAccount> = raw?.let { runCatching { json.decodeFromString<List<WalletAccount>>(it) }.getOrNull() } ?: emptyList()
+        /**
+         * Small batches (≤ [PER_WALLET_ACTIVITY_LIMIT]) log one WALLET_CREATED
+         * event per wallet; larger batches log ONE summary event so the
+         * activity log never floods.
+         */
+        private suspend fun recordBatchActivity(
+            count: Int,
+            words: Int,
+            created: List<WalletAccount>,
+        ) {
+            if (created.isEmpty()) return
+            if (count <= PER_WALLET_ACTIVITY_LIMIT) {
+                created.forEach { account ->
+                    activityDao.insert(
+                        walletEvent(account.id, account.address, ActivityKinds.WALLET_CREATED, "Wallet created in the app"),
+                    )
+                }
+            } else {
+                val first = created.first()
+                activityDao.insert(
+                    walletEvent(
+                        first.id,
+                        first.address,
+                        ActivityKinds.WALLET_CREATED,
+                        "Batch created ${created.size} wallets ($words words each)",
+                    ),
+                )
+            }
+        }
 
         companion object {
-            private val KEY_ACCOUNTS = stringPreferencesKey("wallet_accounts")
             private val KEY_ACTIVE_ID = stringPreferencesKey("wallet_active_id")
-            private val json = Json { ignoreUnknownKeys = true }
 
-            private fun seedKey(id: String) = stringPreferencesKey("seed_$id")
+            /** Successful inserts per chunk before the batch yields (cancellation checkpoints). */
+            private const val INSERT_CHUNK = 25
 
-            private fun didKey(id: String) = stringPreferencesKey("did_$id")
+            /** Batches up to this size log one WALLET_CREATED per wallet; larger ones a single summary. */
+            private const val PER_WALLET_ACTIVITY_LIMIT = 25
         }
     }
+
+// ---------------------------------------------------------------------------
+// File-private Room ⇄ domain mapping helpers
+// ---------------------------------------------------------------------------
+
+/** Room row → domain model; balance and claim state map only when present. */
+private fun WalletAccountEntity.toModel(): WalletAccount =
+    WalletAccount(
+        id = id,
+        name = name,
+        address = address,
+        publicKeyHex = publicKeyHex,
+        createdAt = createdAt,
+        balance = balanceOrNull(),
+        orderIndex = orderIndex,
+        mnemonicWordCount = mnemonicWordCount,
+        claimState = claimStateJson?.let(::decodeClaimState),
+    )
+
+/** Balance columns map to [AccountBalance] only when all of them are cached. */
+private fun WalletAccountEntity.balanceOrNull(): AccountBalance? {
+    val free = balanceFreeFlop ?: return null
+    val reserved = balanceReservedFlop ?: return null
+    val nonce = balanceNonce ?: return null
+    return AccountBalance(address = address, freeFlop = free, reservedFlop = reserved, nonce = nonce)
+}
+
+private fun decodeClaimState(raw: String): FaucetClaimState? =
+    runCatching { json.decodeFromString<FaucetClaimState>(raw) }.getOrNull()
+
+private fun countWords(mnemonic: String): Int = mnemonic.trim().split(WHITESPACE).size
+
+private fun walletEvent(
+    accountId: String,
+    address: String,
+    kind: String,
+    detail: String,
+): ActivityEventEntity =
+    ActivityEventEntity(
+        accountId = accountId,
+        address = address,
+        kind = kind,
+        detail = detail,
+        freeFlop = null,
+        nonce = null,
+        occurredAt = System.currentTimeMillis(),
+    )

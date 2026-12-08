@@ -2,11 +2,18 @@ package com.secretarrow.flgo.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.secretarrow.flgo.core.FlCoreBridge
+import com.secretarrow.flgo.core.data.model.Announcement
 import com.secretarrow.flgo.core.data.model.AppSettings
-import com.secretarrow.flgo.core.data.model.FaucetStatus
+import com.secretarrow.flgo.core.data.model.Campaign
+import com.secretarrow.flgo.core.data.model.CampaignStatus
+import com.secretarrow.flgo.core.data.model.ClaimEligibility
+import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
+import com.secretarrow.flgo.core.data.model.NetworkStats
 import com.secretarrow.flgo.core.data.model.WalletAccount
 import com.secretarrow.flgo.core.data.repo.AirdropRepository
+import com.secretarrow.flgo.core.data.repo.AnnouncementRepository
+import com.secretarrow.flgo.core.data.repo.CampaignRepository
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
 import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import com.secretarrow.flgo.core.data.repo.StatsRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepository
@@ -14,13 +21,17 @@ import com.secretarrow.flgo.core.util.Formatters
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -35,8 +46,15 @@ sealed interface HomeUiState {
         val tasksDone: Int,
         val tasksTotal: Int,
         val snapshotDaysLeft: Long,
-        val faucet: FaucetStatus?,
+        val faucet: FaucetStatusSnapshot?,
         val faucetSummary: String,
+        /** Local, honest readiness of the ACTIVE wallet (null until computed). */
+        val claimEligibility: ClaimEligibility?,
+        /** The campaign the dashboard highlights (active one, else the first tracked). */
+        val campaign: Campaign?,
+        /** Newest announcements for the preview card. */
+        val announcements: List<Announcement>,
+        val unseenAnnouncements: Int,
         val headBlock: Long?,
         val offline: Boolean,
         val refreshing: Boolean,
@@ -49,29 +67,90 @@ sealed interface HomeUiState {
 }
 
 /**
- * Home dashboard: active account + balance, airdrop task progress, snapshot
- * countdown, faucet summary and the latest network head block. Network data is
- * always loaded defensively (runCatching) — a failing faucet or stats call only
- * marks the content [offline][HomeUiState.Content.offline], never crashes.
+ * Home dashboard: active account + balance, faucet readiness (countdown / ready +
+ * pools snapshot) for the ACTIVE wallet, the current campaign phase card, the
+ * latest announcements, airdrop task progress and the network head block.
+ * Network data is always loaded defensively (runCatching) — a failing faucet or
+ * stats call only marks the content [offline][HomeUiState.Content.offline],
+ * never crashes.
  */
 @HiltViewModel
 class HomeViewModel
     @Inject
     constructor(
         private val walletRepo: WalletRepository,
+        private val campaignRepo: CampaignRepository,
+        private val announcementRepo: AnnouncementRepository,
+        private val faucetRepo: FaucetRepository,
         private val airdropRepo: AirdropRepository,
         private val statsRepo: StatsRepository,
         private val settingsRepo: SettingsRepository,
-        private val bridge: FlCoreBridge,
     ) : ViewModel() {
         private data class Live(
             val refreshing: Boolean = true,
             val offline: Boolean = false,
-            val faucet: FaucetStatus? = null,
+            val eligibility: ClaimEligibility? = null,
+        )
+
+        /** Newest-first announcement preview for the dashboard card. */
+        private data class AnnouncementPreview(
+            val latest: List<Announcement>,
+            val unseenCount: Int,
+        )
+
+        /** Everything around the wallet: stats, campaign, announcements, faucet. */
+        private data class Surroundings(
+            val stats: NetworkStats?,
+            val campaign: Campaign?,
+            val announcements: AnnouncementPreview,
+            val faucet: FaucetStatusSnapshot?,
+        )
+
+        private data class LiveState(
+            val settings: AppSettings,
+            val refreshing: Boolean,
+            val offline: Boolean,
+            val eligibility: ClaimEligibility?,
         )
 
         private val live = MutableStateFlow(Live())
         private val retryTick = MutableStateFlow(0)
+
+        /** The dashboard campaign: the active one, else the first tracked. */
+        private val campaignFlow: Flow<Campaign?> =
+            campaignRepo.campaigns
+                .map { list -> list.firstOrNull { it.status == CampaignStatus.Active } ?: list.firstOrNull() }
+                .onStart { emit(null) }
+
+        private val announcementsPreviewFlow: Flow<AnnouncementPreview> =
+            announcementRepo.announcements
+                .map { list ->
+                    AnnouncementPreview(
+                        latest = list.take(ANNOUNCEMENT_PREVIEW_COUNT),
+                        unseenCount = list.count { !it.seen },
+                    )
+                }
+                .onStart { emit(AnnouncementPreview(latest = emptyList(), unseenCount = 0)) }
+
+        private val surroundingsFlow: Flow<Surroundings> =
+            combine(
+                statsRepo.cached.onStart { emit(null) },
+                campaignFlow,
+                announcementsPreviewFlow,
+                faucetRepo.status,
+            ) { stats, campaign, announcements, faucet ->
+                Surroundings(stats = stats, campaign = campaign, announcements = announcements, faucet = faucet)
+            }
+
+        private val liveStateFlow: Flow<LiveState> =
+            combine(settingsRepo.settings.onStart { emit(AppSettings()) }, live) { settings, liveState ->
+                LiveState(
+                    settings = settings,
+                    refreshing = liveState.refreshing,
+                    offline = liveState.offline,
+                    eligibility = liveState.eligibility,
+                )
+            }
 
         @OptIn(ExperimentalCoroutinesApi::class)
         val uiState: StateFlow<HomeUiState> =
@@ -80,21 +159,24 @@ class HomeViewModel
                     combine(
                         walletRepo.activeAccount,
                         airdropRepo.taskWithProgress(),
-                        statsRepo.cached.onStart { emit(null) },
-                        settingsRepo.settings.onStart { emit(AppSettings()) },
-                        live,
-                    ) { account, tasks, stats, settings, liveState ->
+                        surroundingsFlow,
+                        liveStateFlow,
+                    ) { account, tasks, surroundings, liveState ->
                         HomeUiState.Content(
                             account = account,
                             tasksDone = tasks.count { it.second.done },
                             tasksTotal = tasks.size,
                             snapshotDaysLeft = Formatters.daysUntil(Formatters.snapshotTargetEpochMs),
-                            faucet = liveState.faucet,
-                            faucetSummary = liveState.faucet?.let(::describeFaucet).orEmpty(),
-                            headBlock = stats?.headBlock,
+                            faucet = surroundings.faucet,
+                            faucetSummary = surroundings.faucet?.let(::describeFaucet).orEmpty(),
+                            claimEligibility = if (account == null) null else liveState.eligibility,
+                            campaign = surroundings.campaign,
+                            announcements = surroundings.announcements.latest,
+                            unseenAnnouncements = surroundings.announcements.unseenCount,
+                            headBlock = surroundings.stats?.headBlock,
                             offline = liveState.offline,
                             refreshing = liveState.refreshing,
-                            firstRunDone = settings.firstRunDone,
+                            firstRunDone = liveState.settings.firstRunDone,
                         )
                     }
                 }.catch { emit(HomeUiState.Error("Could not load your FL dashboard. ${it.message ?: ""}".trim())) }
@@ -102,14 +184,34 @@ class HomeViewModel
 
         init {
             refresh()
+            observeActiveAccount()
+        }
+
+        /** Keeps the claim readiness in sync whenever the active wallet changes. */
+        private fun observeActiveAccount() {
+            viewModelScope.launch {
+                walletRepo.activeAccount
+                    .map { account -> account?.id }
+                    .distinctUntilChanged()
+                    .collectLatest { accountId ->
+                        if (accountId == null) {
+                            live.update { state -> state.copy(eligibility = null) }
+                        } else {
+                            runCatching { faucetRepo.claimEligibility(accountId) }
+                                .onSuccess { eligibility -> live.update { state -> state.copy(eligibility = eligibility) } }
+                                .onFailure { live.update { state -> state.copy(eligibility = null) } }
+                        }
+                    }
+            }
         }
 
         /**
-         * Refreshes the active account balance, the faucet status and the network
-         * stats asynchronously. Also serves as the retry action for the Error state:
-         * bumping the tick re-collects the underlying flows.
+         * Refreshes the active account balance, faucet pools + claim readiness and
+         * the network stats. Also serves as the retry action for the Error state.
+         * Guarded — a second call while a pull is in flight is a no-op.
          */
         fun refresh() {
+            if (live.value.refreshing) return
             retryTick.value = retryTick.value + 1
             live.update { it.copy(refreshing = true) }
             viewModelScope.launch {
@@ -117,25 +219,26 @@ class HomeViewModel
                 val account = walletRepo.activeAccount.firstOrNull()
                 if (account != null) {
                     runCatching { walletRepo.refreshBalance(account.id) }.onFailure { offline = true }
+                    runCatching { faucetRepo.claimEligibility(account.id) }
+                        .onSuccess { eligibility -> live.update { state -> state.copy(eligibility = eligibility) } }
+                        .onFailure { offline = true }
                 }
-                val faucet = runCatching { bridge.faucetStatus() }.getOrNull()
-                if (faucet == null) offline = true
+                runCatching { faucetRepo.refreshStatus() }.onFailure { offline = true }
                 runCatching { statsRepo.refresh() }.onFailure { offline = true }
-                live.update {
-                    it.copy(
-                        refreshing = false,
-                        offline = offline,
-                        faucet = faucet ?: it.faucet,
-                    )
-                }
+                live.update { it.copy(refreshing = false, offline = offline) }
             }
         }
 
-        private fun describeFaucet(faucet: FaucetStatus): String {
-            val minSpend = Formatters.formatFlop(faucet.minimumRefillSpendFlop)
-            val refill = Formatters.formatFlop(faucet.refillFlop)
-            val cap = Formatters.formatFlop(faucet.rolling24hCapFlop)
+        private fun describeFaucet(faucet: FaucetStatusSnapshot): String {
+            val minSpend = Formatters.formatFlop(faucet.minimumRefillSpendFlop.toString())
+            val refill = Formatters.formatFlop(faucet.refillFlop.toString())
+            val cap = Formatters.formatFlop(faucet.rolling24hCapFlop.toString())
             return "Spend $minSpend FLOP on real inference to unlock $refill FLOP refills, " +
                 "capped at $cap FLOP per 24 hours."
+        }
+
+        companion object {
+            /** Number of announcements shown in the dashboard preview card. */
+            const val ANNOUNCEMENT_PREVIEW_COUNT: Int = 3
         }
     }

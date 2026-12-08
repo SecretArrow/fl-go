@@ -18,11 +18,16 @@ import java.util.concurrent.TimeUnit
  * - BalanceSyncWorker: every 6h, requires a connection (UPDATE policy);
  * - StatsSyncWorker: every 12h, requires a connection (UPDATE policy);
  * - OpportunityWorker: every 12h, connected, opt-in (no-ops when disabled);
+ * - AnnouncementWorker: every 6h, connected (UPDATE policy);
+ * - ClaimReconcileWorker: every 6h, connected (UPDATE policy);
  * - FaucetCooldownWorker: every 24h (UPDATE policy);
  * - DailyReminderWorker: every 24h with an initial delay to the next reminder
  *   hour. scheduleAll enqueues the default 9:00 slot with KEEP so a time
  *   configured in Settings survives restarts; the settings screen reschedules
  *   through [scheduleDailyReminder] / [cancelDailyReminder] on change.
+ *
+ * One-time work is NOT scheduled here: the unique "faucet-ready-check"
+ * ([FaucetReadyWorker]) is enqueued on demand by [FaucetRetrySchedulerImpl].
  */
 object SyncScheduler {
     fun scheduleAll(context: Context) {
@@ -45,6 +50,20 @@ object SyncScheduler {
             StatsSyncWorker.UNIQUE_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             PeriodicWorkRequestBuilder<StatsSyncWorker>(12, TimeUnit.HOURS)
+                .setConstraints(connectedConstraint())
+                .build(),
+        )
+        workManager.enqueueUniquePeriodicWork(
+            AnnouncementWorker.UNIQUE_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<AnnouncementWorker>(6, TimeUnit.HOURS)
+                .setConstraints(connectedConstraint())
+                .build(),
+        )
+        workManager.enqueueUniquePeriodicWork(
+            ClaimReconcileWorker.UNIQUE_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<ClaimReconcileWorker>(6, TimeUnit.HOURS)
                 .setConstraints(connectedConstraint())
                 .build(),
         )

@@ -98,6 +98,21 @@ interface WalletDao {
     @Query("DELETE FROM wallet_secret WHERE accountId = :id")
     suspend fun deleteSecret(id: String)
 
+    /**
+     * Vault-encrypted secret row of one wallet (seed + optional DID blob).
+     * Module C read access for revealMnemonic / did — the stored blobs are
+     * opaque ciphertext, never plain text.
+     */
+    @Query("SELECT * FROM wallet_secret WHERE accountId = :id")
+    suspend fun getSecret(id: String): WalletSecretEntity?
+
+    /** Stores only the DID blob of one wallet; the seed blob is untouched. */
+    @Query("UPDATE wallet_secret SET didBlob = :didBlob WHERE accountId = :id")
+    suspend fun updateDidBlob(
+        id: String,
+        didBlob: ByteArray,
+    )
+
     @Query(
         "UPDATE wallet_account SET balanceFreeFlop = :freeFlop, balanceReservedFlop = :reservedFlop, " +
             "balanceNonce = :nonce, balanceUpdatedAt = :updatedAt WHERE id = :id",

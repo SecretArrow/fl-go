@@ -7,6 +7,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.secretarrow.flgo.core.data.model.AppSettings
+import com.secretarrow.flgo.core.data.model.NotificationPrefs
 import com.secretarrow.flgo.testing.FakeNotifier
 import com.secretarrow.flgo.testing.FakeSettingsRepository
 import com.secretarrow.flgo.testing.FakeStatsRepository
@@ -14,6 +15,7 @@ import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.networkError
 import com.secretarrow.flgo.testing.testAccount
 import com.secretarrow.flgo.testing.testNotifications
+import java.time.LocalTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,6 +37,8 @@ class WorkersTest {
     private val notifier = FakeNotifier()
     private val walletRepo = FakeWalletRepository()
     private val statsRepo = FakeStatsRepository()
+    private val faucetRepo = FakeFaucetRepository()
+    private val announcementRepo = FakeAnnouncementRepository()
 
     @Before
     fun setUp() {
@@ -53,6 +57,26 @@ class WorkersTest {
                     ): ListenableWorker? = create(appContext, workerParameters)
                 },
             ).build()
+
+    /** Seeds exactly one stored wallet that is also the active one. */
+    private fun seedActiveWallet() {
+        walletRepo.accountsFlow.value = listOf(testAccount(id = "active"))
+        walletRepo.activeIdFlow.value = "active"
+    }
+
+    /**
+     * Quiet-hours prefs whose two-hour window starting at the current hour
+     * safely covers "now" (including the midnight rollover), so the
+     * suppression cases stay deterministic without controlling the clock.
+     */
+    private fun quietNow(): NotificationPrefs {
+        val startHour = LocalTime.now().hour
+        return testNotifications().copy(
+            quietHoursEnabled = true,
+            quietStartHour = startHour,
+            quietEndHour = (startHour + 2) % 24,
+        )
+    }
 
     // ------------------------------------------------------------------
     // DailyReminderWorker
@@ -105,28 +129,55 @@ class WorkersTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `faucet cooldown worker posts the faucet-ready notification when enabled`() =
+    fun `faucet cooldown worker posts the faucet-ready notification when the active wallet is eligible`() =
         runTest {
-            val worker = workerOf { ctx, params -> FaucetCooldownWorker(ctx, params, settingsRepo, notifier) }
+            seedActiveWallet()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetCooldownWorker(ctx, params, settingsRepo, faucetRepo, walletRepo, notifier)
+                }
 
             val result = worker.doWork()
 
             assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(listOf("active"), faucetRepo.claimEligibilityCalls)
+            assertEquals(1, faucetRepo.refreshStatusCalls.size)
             assertEquals(listOf(true), notifier.faucetReadyCalls)
         }
 
     @Test
     fun `faucet cooldown worker stays silent when faucet reminders are disabled`() =
         runTest {
+            seedActiveWallet()
             settingsRepo.settingsFlow.value =
                 AppSettings(
                     notifications = testNotifications(faucetReminderEnabled = false),
                 )
-            val worker = workerOf { ctx, params -> FaucetCooldownWorker(ctx, params, settingsRepo, notifier) }
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetCooldownWorker(ctx, params, settingsRepo, faucetRepo, walletRepo, notifier)
+                }
 
             val result = worker.doWork()
 
             assertEquals(ListenableWorker.Result.success(), result)
+            assertTrue(notifier.faucetReadyCalls.isEmpty())
+        }
+
+    @Test
+    fun `faucet cooldown worker stays silent when the active wallet is not eligible`() =
+        runTest {
+            seedActiveWallet()
+            faucetRepo.claimEligibilityResult = eligible(eligible = false)
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetCooldownWorker(ctx, params, settingsRepo, faucetRepo, walletRepo, notifier)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(listOf("active"), faucetRepo.claimEligibilityCalls)
             assertTrue(notifier.faucetReadyCalls.isEmpty())
         }
 
@@ -241,5 +292,265 @@ class WorkersTest {
             val result = worker.doWork()
 
             assertEquals(ListenableWorker.Result.success(), result)
+        }
+
+    @Test
+    fun `balance sync worker refreshes many wallets with bounded parallelism`() =
+        runTest {
+            val probe = ConcurrencyProbeWalletRepository(walletRepo)
+            walletRepo.accountsFlow.value = (1..10).map { testAccount(id = "w$it") }
+            val worker =
+                workerOf { ctx, params ->
+                    BalanceSyncWorker(ctx, params, probe, notifier, settingsRepo)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals((1..10).map { "w$it" }, walletRepo.refreshBalanceCalls)
+            assertEquals(BalanceSyncWorker.MAX_PARALLEL_REFRESHES, probe.maxInFlight)
+        }
+
+    @Test
+    fun `balance sync worker keeps syncing other wallets when one fails`() =
+        runTest {
+            walletRepo.accountsFlow.value = (1..3).map { testAccount(id = "w$it") }
+            val flaky = FlakyWalletRepository(walletRepo, failingId = "w2", error = networkError())
+            val worker =
+                workerOf { ctx, params ->
+                    BalanceSyncWorker(ctx, params, flaky, notifier, settingsRepo)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.retry(), result)
+            assertEquals(listOf("w1", "w2", "w3"), walletRepo.refreshBalanceCalls)
+        }
+
+    // ------------------------------------------------------------------
+    // FaucetReadyWorker
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `faucet ready worker auto-claims for the active wallet and notifies on grant`() =
+        runTest {
+            settingsRepo.settingsFlow.value =
+                AppSettings(notifications = testNotifications().copy(autoClaimEnabled = true))
+            seedActiveWallet()
+            faucetRepo.claimResult = grantedClaim(amountFlop = 1L)
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetReadyWorker(ctx, params, settingsRepo, walletRepo, faucetRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(listOf("active" to true), faucetRepo.claimCalls)
+            assertTrue(faucetRepo.claimEligibilityCalls.isEmpty())
+            assertEquals(listOf(true to 1L), recorder.faucetGrantedCalls)
+            assertTrue(recorder.faucetReadyWindowCalls.isEmpty())
+        }
+
+    @Test
+    fun `faucet ready worker notifies a failed auto claim`() =
+        runTest {
+            settingsRepo.settingsFlow.value =
+                AppSettings(notifications = testNotifications().copy(autoClaimEnabled = true))
+            seedActiveWallet()
+            faucetRepo.claimError = networkError()
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetReadyWorker(ctx, params, settingsRepo, walletRepo, faucetRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(listOf("active" to true), faucetRepo.claimCalls)
+            assertEquals(listOf(true), recorder.faucetClaimFailedCalls)
+            assertTrue(recorder.faucetGrantedCalls.isEmpty())
+        }
+
+    @Test
+    fun `faucet ready worker claims during quiet hours but stays silent`() =
+        runTest {
+            settingsRepo.settingsFlow.value =
+                AppSettings(
+                    notifications = quietNow().copy(autoClaimEnabled = true, faucetReadyAlerts = false),
+                )
+            seedActiveWallet()
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetReadyWorker(ctx, params, settingsRepo, walletRepo, faucetRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(listOf("active" to true), faucetRepo.claimCalls)
+            assertTrue(recorder.faucetGrantedCalls.isEmpty())
+            assertTrue(recorder.faucetClaimFailedCalls.isEmpty())
+        }
+
+    @Test
+    fun `faucet ready worker notifies the open window when eligible without auto-claim`() =
+        runTest {
+            seedActiveWallet()
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetReadyWorker(ctx, params, settingsRepo, walletRepo, faucetRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertTrue(faucetRepo.claimCalls.isEmpty())
+            assertEquals(listOf("active"), faucetRepo.claimEligibilityCalls)
+            assertEquals(listOf(true), recorder.faucetReadyWindowCalls)
+        }
+
+    @Test
+    fun `faucet ready worker stays silent during quiet hours`() =
+        runTest {
+            settingsRepo.settingsFlow.value = AppSettings(notifications = quietNow())
+            seedActiveWallet()
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetReadyWorker(ctx, params, settingsRepo, walletRepo, faucetRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(listOf("active"), faucetRepo.claimEligibilityCalls)
+            assertTrue(recorder.faucetReadyWindowCalls.isEmpty())
+        }
+
+    @Test
+    fun `faucet ready worker no-ops when both faucet alerts and auto-claim are off`() =
+        runTest {
+            settingsRepo.settingsFlow.value =
+                AppSettings(notifications = testNotifications().copy(faucetReadyAlerts = false))
+            seedActiveWallet()
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    FaucetReadyWorker(ctx, params, settingsRepo, walletRepo, faucetRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertTrue(faucetRepo.claimCalls.isEmpty())
+            assertTrue(faucetRepo.claimEligibilityCalls.isEmpty())
+            assertTrue(recorder.faucetReadyWindowCalls.isEmpty())
+        }
+
+    // ------------------------------------------------------------------
+    // AnnouncementWorker
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `announcement worker notifies when new items arrive`() =
+        runTest {
+            announcementRepo.refreshResult = 3
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    AnnouncementWorker(ctx, params, announcementRepo, settingsRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(1, announcementRepo.refreshCalls.size)
+            assertEquals(listOf(true to 3), recorder.announcementCalls)
+        }
+
+    @Test
+    fun `announcement worker stays silent when nothing is new`() =
+        runTest {
+            announcementRepo.refreshResult = 0
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    AnnouncementWorker(ctx, params, announcementRepo, settingsRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertTrue(recorder.announcementCalls.isEmpty())
+        }
+
+    @Test
+    fun `announcement worker stays silent when the pref is off`() =
+        runTest {
+            settingsRepo.settingsFlow.value =
+                AppSettings(notifications = testNotifications().copy(announcementAlerts = false))
+            announcementRepo.refreshResult = 2
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    AnnouncementWorker(ctx, params, announcementRepo, settingsRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertTrue(recorder.announcementCalls.isEmpty())
+        }
+
+    @Test
+    fun `announcement worker tolerates a failing refresh`() =
+        runTest {
+            announcementRepo.refreshError = networkError()
+            val recorder = RecordingNotifier()
+            val worker =
+                workerOf { ctx, params ->
+                    AnnouncementWorker(ctx, params, announcementRepo, settingsRepo, recorder)
+                }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertTrue(recorder.announcementCalls.isEmpty())
+        }
+
+    // ------------------------------------------------------------------
+    // ClaimReconcileWorker
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `claim reconcile worker reconciles and refreshes the faucet status`() =
+        runTest {
+            faucetRepo.reconcileResult = 2
+            val worker = workerOf { ctx, params -> ClaimReconcileWorker(ctx, params, faucetRepo) }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(1, faucetRepo.reconcileCalls.size)
+            assertEquals(1, faucetRepo.refreshStatusCalls.size)
+        }
+
+    @Test
+    fun `claim reconcile worker tolerates failures in both steps`() =
+        runTest {
+            faucetRepo.reconcileError = networkError()
+            faucetRepo.refreshStatusError = IllegalStateException("limits unreachable")
+            val worker = workerOf { ctx, params -> ClaimReconcileWorker(ctx, params, faucetRepo) }
+
+            val result = worker.doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(1, faucetRepo.reconcileCalls.size)
+            assertEquals(1, faucetRepo.refreshStatusCalls.size)
         }
 }

@@ -10,12 +10,26 @@ import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiProviderType
 import com.secretarrow.flgo.core.data.model.AiRole
 import com.secretarrow.flgo.core.data.model.AirdropTask
+import com.secretarrow.flgo.core.data.model.Announcement
+import com.secretarrow.flgo.core.data.model.AnnouncementSource
 import com.secretarrow.flgo.core.data.model.AppSettings
+import com.secretarrow.flgo.core.data.model.Campaign
+import com.secretarrow.flgo.core.data.model.CampaignPhase
+import com.secretarrow.flgo.core.data.model.CampaignStatus
 import com.secretarrow.flgo.core.data.model.ChatSession
+import com.secretarrow.flgo.core.data.model.ClaimEligibility
+import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
+import com.secretarrow.flgo.core.data.model.ClaimRecord
 import com.secretarrow.flgo.core.data.model.CoreVersion
 import com.secretarrow.flgo.core.data.model.DidKey
+import com.secretarrow.flgo.core.data.model.FaucetChainInfo
 import com.secretarrow.flgo.core.data.model.FaucetClaimResult
+import com.secretarrow.flgo.core.data.model.FaucetClaimState
+import com.secretarrow.flgo.core.data.model.FaucetClaimV2Result
+import com.secretarrow.flgo.core.data.model.FaucetPerClientSnapshot
+import com.secretarrow.flgo.core.data.model.FaucetPoolSnapshot
 import com.secretarrow.flgo.core.data.model.FaucetStatus
+import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.MinerInfo
 import com.secretarrow.flgo.core.data.model.NetworkStats
 import com.secretarrow.flgo.core.data.model.NotificationPrefs
@@ -27,6 +41,9 @@ import com.secretarrow.flgo.core.data.model.WalletAccount
 import com.secretarrow.flgo.core.data.repo.ActivityRepository
 import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.core.data.repo.AirdropRepository
+import com.secretarrow.flgo.core.data.repo.AnnouncementRepository
+import com.secretarrow.flgo.core.data.repo.CampaignRepository
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
 import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import com.secretarrow.flgo.core.data.repo.StatsRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepository
@@ -40,9 +57,11 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
  * Deterministic in-memory fakes for every injectable dependency of the app.
@@ -62,6 +81,53 @@ class FakeFlCoreBridge : FlCoreBridge {
     var aiChatResult: AiChatResult = AiChatResult(content = "test answer", model = "test-model", promptTokens = 12, completionTokens = 34)
     var aiModelsResult: List<String> = listOf("model-a", "model-b")
     var didResult: DidKey = DidKey(did = "did:key:z6MkTest", secretHex = "001122")
+    var faucetChainInfoResult: FaucetChainInfo =
+        FaucetChainInfo(
+            network = "testnet",
+            chain = "FLOP Testnet",
+            genesisHash = "0x" + "00".repeat(32),
+            ss58Format = 42,
+            decimals = 18,
+            tokenSymbol = "FLOP",
+            rpc = "https://rpc.flop.network",
+        )
+    var faucetStatusV2Result: FaucetStatusSnapshot =
+        FaucetStatusSnapshot(
+            status = "running",
+            funded = true,
+            balanceFlop = 1_000_000,
+            minBalanceFlop = 100,
+            dailyCapLimitFlop = 10,
+            dailyCapUsedFlop = 0,
+            dailyCapRemainingFlop = 10,
+            grantFlop = 10,
+            refillFlop = 10,
+            rolling24hCapFlop = 10,
+            minimumRefillSpendFlop = 0.5,
+            cooldownSeconds = 86_400,
+            pendingGrants = 0,
+            chatStarterAvailable = true,
+            asOfEpochMs = 0,
+        )
+    var faucetClaimSignedResult: FaucetClaimV2Result =
+        FaucetClaimV2Result(
+            kind = ClaimOutcomeKind.Granted,
+            amountFlop = 10,
+            txHash = "0x" + "ab".repeat(32),
+            transferStatus = "included",
+        )
+    var sr25519SignResult: String = "0x" + "cd".repeat(64)
+    var sr25519VerifyResult: Boolean = true
+
+    /**
+     * When true, [generateMnemonic] returns a UNIQUE per-call phrase and
+     * [importWallet] derives the address deterministically from that phrase
+     * (multi-wallet batch tests need distinct seeds). The phrases are NOT valid
+     * BIP39 — they only need to be distinct.
+     */
+    var uniqueWallets: Boolean = false
+
+    private var uniqueWalletCounter: Int = 0
 
     var generateMnemonicError: Throwable? = null
     var verifyMnemonicError: Throwable? = null
@@ -84,6 +150,11 @@ class FakeFlCoreBridge : FlCoreBridge {
     val leaderboardCalls = mutableListOf<Unit>()
     val aiChatCalls = mutableListOf<Pair<AiProviderConfig, List<AiMessage>>>()
     val aiModelsCalls = mutableListOf<AiProviderConfig>()
+    val faucetChainInfoCalls = mutableListOf<Unit>()
+    val faucetStatusV2Calls = mutableListOf<Unit>()
+    val faucetClaimSignedCalls = mutableListOf<Triple<String, String, String>>()
+    val sr25519SignCalls = mutableListOf<Pair<String, String>>()
+    val sr25519VerifyCalls = mutableListOf<Triple<String, String, String>>()
     var createDidCalls: Int = 0
 
     override suspend fun version(): CoreVersion = versionResult
@@ -91,6 +162,10 @@ class FakeFlCoreBridge : FlCoreBridge {
     override suspend fun generateMnemonic(words: Int): String {
         generateMnemonicCalls += words
         generateMnemonicError?.let { throw it }
+        if (uniqueWallets) {
+            uniqueWalletCounter++
+            return "unique test seed phrase number $uniqueWalletCounter"
+        }
         return generateMnemonicResult
     }
 
@@ -103,6 +178,7 @@ class FakeFlCoreBridge : FlCoreBridge {
     override suspend fun importWallet(mnemonic: String): String {
         importWalletCalls += mnemonic
         importWalletError?.let { throw it }
+        if (uniqueWallets) return "5Unique${mnemonic.hashCode()}"
         return importWalletAddress
     }
 
@@ -167,6 +243,42 @@ class FakeFlCoreBridge : FlCoreBridge {
         nick: String,
         text: String,
     ): String = "https://technocore.chat/r/$room/say-signed/test/$text"
+
+    override suspend fun faucetChainInfo(): FaucetChainInfo {
+        faucetChainInfoCalls += Unit
+        return faucetChainInfoResult
+    }
+
+    override suspend fun faucetStatusV2(): FaucetStatusSnapshot {
+        faucetStatusV2Calls += Unit
+        return faucetStatusV2Result
+    }
+
+    override suspend fun faucetClaimSigned(
+        address: String,
+        nonce: String,
+        signatureHex: String,
+    ): FaucetClaimV2Result {
+        faucetClaimSignedCalls += Triple(address, nonce, signatureHex)
+        return faucetClaimSignedResult
+    }
+
+    override suspend fun sr25519SignMessage(
+        mnemonic: String,
+        message: String,
+    ): String {
+        sr25519SignCalls += mnemonic to message
+        return sr25519SignResult
+    }
+
+    override suspend fun sr25519VerifySignature(
+        signatureHex: String,
+        message: String,
+        publicKeyHex: String,
+    ): Boolean {
+        sr25519VerifyCalls += Triple(signatureHex, message, publicKeyHex)
+        return sr25519VerifyResult
+    }
 }
 
 class FakeWalletRepository : WalletRepository {
@@ -385,6 +497,104 @@ class FakeSettingsRepository : SettingsRepository {
         updateCalls += transform
         updateError?.let { throw it }
         settingsFlow.value = transform(settingsFlow.value)
+    }
+}
+
+/**
+ * In-memory [FaucetRepository] double: configurable status snapshot, eligibility
+ * estimate, claim outcome and an observable per-account claim history. Never
+ * touches the network or the signing core.
+ */
+class FakeFaucetRepository : FaucetRepository {
+    val statusFlow = MutableStateFlow<FaucetStatusSnapshot?>(null)
+
+    override val status: StateFlow<FaucetStatusSnapshot?> = statusFlow
+
+    val refreshStatusCalls = mutableListOf<Unit>()
+    var refreshStatusError: Throwable? = null
+    var refreshStatusImpl: suspend () -> FaucetStatusSnapshot = { testFaucetStatusSnapshot() }
+
+    override suspend fun refreshStatus(): FaucetStatusSnapshot {
+        refreshStatusCalls += Unit
+        refreshStatusError?.let { throw it }
+        val snapshot = refreshStatusImpl()
+        statusFlow.value = snapshot
+        return snapshot
+    }
+
+    val eligibilityCalls = mutableListOf<String>()
+    var eligibilityResult: ClaimEligibility = testClaimEligibility()
+
+    override suspend fun claimEligibility(accountId: String): ClaimEligibility {
+        eligibilityCalls += accountId
+        return eligibilityResult
+    }
+
+    val claimCalls = mutableListOf<Pair<String, Boolean>>()
+    var claimError: Throwable? = null
+    var claimImpl: suspend (accountId: String, autoTriggered: Boolean) -> ClaimRecord = { accountId, _ ->
+        testClaimRecord(accountId = accountId, kind = ClaimOutcomeKind.Granted)
+    }
+
+    override suspend fun claim(
+        accountId: String,
+        autoTriggered: Boolean,
+    ): ClaimRecord {
+        claimCalls += accountId to autoTriggered
+        claimError?.let { throw it }
+        return claimImpl(accountId, autoTriggered)
+    }
+
+    /** accountId -> claim history (set whole lists per account; newest first is applied). */
+    val claimsByAccount = MutableStateFlow<Map<String, List<ClaimRecord>>>(emptyMap())
+
+    override fun claimsFor(accountId: String): Flow<List<ClaimRecord>> =
+        claimsByAccount.map { map -> map[accountId].orEmpty().sortedByDescending { it.requestedAtEpochMs } }
+
+    override fun recentClaims(): Flow<List<ClaimRecord>> =
+        claimsByAccount.map { map -> map.values.flatten().sortedByDescending { it.requestedAtEpochMs } }
+
+    val reconcileCalls = mutableListOf<Unit>()
+    var reconcileResult: Int = 0
+
+    override suspend fun reconcile(): Int {
+        reconcileCalls += Unit
+        return reconcileResult
+    }
+}
+
+/** In-memory [CampaignRepository]; campaigns are bundled content, so a StateFlow is enough. */
+class FakeCampaignRepository : CampaignRepository {
+    val campaignsFlow = MutableStateFlow<List<Campaign>>(emptyList())
+
+    override val campaigns: Flow<List<Campaign>> get() = campaignsFlow
+}
+
+/** In-memory [AnnouncementRepository] with observable unseen → seen transitions. */
+class FakeAnnouncementRepository : AnnouncementRepository {
+    val announcementsFlow = MutableStateFlow<List<Announcement>>(emptyList())
+    val refreshCalls = mutableListOf<Unit>()
+    val markSeenCalls = mutableListOf<Unit>()
+
+    /** When set, [refresh] throws instead of returning [refreshResult]. */
+    var refreshError: Throwable? = null
+
+    /** Number of newly detected items reported by [refresh]. */
+    var refreshResult: Int = 0
+
+    override val announcements: Flow<List<Announcement>> get() = announcementsFlow
+
+    override val unseenCount: Flow<Int> = announcementsFlow.map { list -> list.count { !it.seen } }
+
+    override suspend fun refresh(): Int {
+        refreshCalls += Unit
+        refreshError?.let { throw it }
+        return refreshResult
+    }
+
+    override suspend fun markSeen() {
+        markSeenCalls += Unit
+        announcementsFlow.value = announcementsFlow.value.map { it.copy(seen = true) }
     }
 }
 
@@ -744,6 +954,147 @@ fun testFaucetStatus(
     chatStarterUrl = "https://chat.flop.network",
     cooldownSeconds = cooldownSeconds,
     faucetUrl = "https://faucet.flop.network",
+)
+
+/** Live faucet v2 status snapshot (GET /limits + /health summarized). */
+fun testFaucetStatusSnapshot(
+    status: String = "ok",
+    funded: Boolean = true,
+    balanceFlop: Long = 100_000L,
+    minBalanceFlop: Long = 50L,
+    dailyCapUsedFlop: Long = 4L,
+    dailyCapLimitFlop: Long = 500L,
+    grantFlop: Long = 1L,
+    refillFlop: Long = 10L,
+    minimumRefillSpendFlop: Double = 0.5,
+    cooldownSeconds: Long = 86_400L,
+    pendingGrants: Int = 0,
+) = FaucetStatusSnapshot(
+    status = status,
+    funded = funded,
+    balanceFlop = balanceFlop,
+    minBalanceFlop = minBalanceFlop,
+    dailyCapLimitFlop = dailyCapLimitFlop,
+    dailyCapUsedFlop = dailyCapUsedFlop,
+    dailyCapRemainingFlop = dailyCapLimitFlop - dailyCapUsedFlop,
+    grantFlop = grantFlop,
+    refillFlop = refillFlop,
+    rolling24hCapFlop = 10L,
+    minimumRefillSpendFlop = minimumRefillSpendFlop,
+    cooldownSeconds = cooldownSeconds,
+    pendingGrants = pendingGrants,
+    chatStarterAvailable = true,
+    chatStarterSitekey = null,
+    ordinaryStarterPool = FaucetPoolSnapshot(limitFlop = 500L, usedFlop = dailyCapUsedFlop, remainingFlop = 500L - dailyCapUsedFlop),
+    refillPool = FaucetPoolSnapshot(limitFlop = 500L, usedFlop = 0L, remainingFlop = 500L),
+    chatStarterPool = FaucetPoolSnapshot(limitFlop = 100L, usedFlop = 0L, remainingFlop = 100L),
+    perClient = FaucetPerClientSnapshot(ipGrantsPerDay = 3, ipRangeGrantsPerDay = 20, ipCooldownSeconds = 86_400L),
+    asOfEpochMs = 0L,
+)
+
+/** One persisted claim attempt with sensible defaults for UI/VM tests. */
+fun testClaimRecord(
+    accountId: String = "account-1",
+    kind: ClaimOutcomeKind = ClaimOutcomeKind.Granted,
+    amountFlop: Long? = 10L,
+    txHash: String? = "0xdeadbeef",
+    reason: String? = null,
+    message: String? = null,
+    requestedAtEpochMs: Long = 0L,
+    retryAfterSeconds: Long? = null,
+    nextEligibleAtEpochMs: Long? = null,
+    nextFreeAtEpochMs: Long? = null,
+) = ClaimRecord(
+    id = 1L,
+    accountId = accountId,
+    address = TEST_ADDRESS,
+    nonce = "1700000000000",
+    signatureHex = "0x00",
+    requestedAtEpochMs = requestedAtEpochMs,
+    kind = kind,
+    amountFlop = amountFlop,
+    txHash = txHash,
+    reason = reason,
+    message = message,
+    retryAfterSeconds = retryAfterSeconds,
+    nextEligibleAtEpochMs = nextEligibleAtEpochMs,
+    nextFreeAtEpochMs = nextFreeAtEpochMs,
+)
+
+/** Local, honest eligibility estimate for tests (never a reward promise). */
+fun testClaimEligibility(
+    eligible: Boolean = true,
+    reason: String = "Starter grant available",
+    nextEligibleAtEpochMs: Long? = null,
+    expectedKind: String = "starter",
+) = ClaimEligibility(
+    eligible = eligible,
+    reason = reason,
+    nextEligibleAtEpochMs = nextEligibleAtEpochMs,
+    expectedKind = expectedKind,
+)
+
+/** Per-wallet faucet claim state cached on the wallet row. */
+fun testClaimState(
+    lastOutcomeKind: String = "Granted",
+    nextEligibleAtEpochMs: Long? = null,
+    lifetimeGrantedFlop: Long = 0L,
+    claimCount: Int = 0,
+    refillEligible: Boolean? = null,
+) = FaucetClaimState(
+    lastOutcomeKind = lastOutcomeKind,
+    lastClaimAtEpochMs = 0L,
+    nextEligibleAtEpochMs = nextEligibleAtEpochMs,
+    lifetimeGrantedFlop = lifetimeGrantedFlop,
+    claimCount = claimCount,
+    refillEligible = refillEligible,
+)
+
+/** One tracked campaign with sensible defaults for participation-center tests. */
+fun testCampaign(
+    id: String = "genesis",
+    title: String = "Genesis airdrop",
+    status: CampaignStatus = CampaignStatus.Active,
+    phase: CampaignPhase = CampaignPhase.Unscored,
+    summary: String = "Official testnet campaign tracked from the docs.",
+    sourceUrl: String = "https://docs.flop.network",
+    sourceLabel: String = "FLOP docs",
+    checklistTaskIds: List<String> = emptyList(),
+    rewardSummary: String? = "Rewards are not published yet — no conversion ratios exist.",
+    keyDates: List<TaskLink> = emptyList(),
+    estimate: Boolean = true,
+) = Campaign(
+    id = id,
+    title = title,
+    status = status,
+    phase = phase,
+    summary = summary,
+    detail = null,
+    sourceUrl = sourceUrl,
+    sourceLabel = sourceLabel,
+    checklistTaskIds = checklistTaskIds,
+    rewardSummary = rewardSummary,
+    keyDates = keyDates,
+    estimate = estimate,
+)
+
+/** One detected ecosystem announcement with sensible defaults. */
+fun testAnnouncement(
+    id: String = "ann-1",
+    source: AnnouncementSource = AnnouncementSource.DOCS,
+    title: String = "Docs updated",
+    summary: String = "The official docs changed.",
+    url: String? = "https://docs.flop.network/airdrop",
+    publishedAtEpochMs: Long = 0L,
+    seen: Boolean = false,
+) = Announcement(
+    id = id,
+    source = source,
+    title = title,
+    summary = summary,
+    url = url,
+    publishedAtEpochMs = publishedAtEpochMs,
+    seen = seen,
 )
 
 fun testNetworkStats(
