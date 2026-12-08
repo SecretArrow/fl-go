@@ -165,7 +165,7 @@ class AirdropScreenTest {
         // everything below it) only composes once scrolled into view.
         composeRule
             .onNodeWithTag("airdrop_list")
-            .performScrollToNode(hasText("Airdrop progress"))
+            .performScrollToNode(hasText("1 of 2 tasks done", substring = true))
         composeRule.onNodeWithText("Airdrop progress").assertIsDisplayed()
         composeRule
             .onNodeWithText("1 of 2 tasks done", substring = true)

@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -457,13 +456,7 @@ private fun AiNoteCard(
 
 @Composable
 private fun ProgressHeader(state: AirdropUiState.Content) {
-    // mergeDescendants keeps the title and the "n of m tasks done" line on ONE
-    // semantics node: screen readers announce the header as a unit, and UI tests
-    // that scroll the header into view (performScrollToNode on the title) always
-    // bring the whole card — subtitle included — inside the viewport. Without the
-    // merge, the scroll aligns only the title's bottom edge with the viewport and
-    // the line right below it stays composed-but-off-screen.
-    FlCard(modifier = Modifier.semantics(mergeDescendants = true)) {
+    FlCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
