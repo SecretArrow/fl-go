@@ -347,8 +347,9 @@ class WorkersTest {
             val result = worker.doWork()
 
             assertEquals(ListenableWorker.Result.success(), result)
+            // The auto-claim path consults the eligibility engine first...
+            assertEquals(listOf("active"), faucetRepo.claimEligibilityCalls)
             assertEquals(listOf("active" to true), faucetRepo.claimCalls)
-            assertTrue(faucetRepo.claimEligibilityCalls.isEmpty())
             assertEquals(listOf(true to 1L), recorder.faucetGrantedCalls)
             assertTrue(recorder.faucetReadyWindowCalls.isEmpty())
         }

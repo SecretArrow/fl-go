@@ -60,5 +60,8 @@ object Sr25519Signing {
         return bytes
     }
 
-    private fun strip0x(hex: String): String = if (hex.length >= 2 && hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X')) hex.substring(2) else hex
+    /** True when [hex] starts with an ASCII `0x`/`0X` prefix (either letter case). */
+    private fun hasHexPrefix(hex: String): Boolean = hex.length >= 2 && hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X')
+
+    private fun strip0x(hex: String): String = if (hasHexPrefix(hex)) hex.substring(2) else hex
 }

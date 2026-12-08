@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.secretarrow.flgo.BuildConfig
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiProviderType
+import com.secretarrow.flgo.core.data.model.NotificationPrefs
 import com.secretarrow.flgo.core.data.model.ThemeMode
 import com.secretarrow.flgo.core.designsystem.BannerSeverity
 import com.secretarrow.flgo.core.designsystem.FlButton
@@ -74,8 +75,6 @@ fun SettingsScreen(nav: Nav) {
     var formVisible by remember { mutableStateOf(false) }
     var editingConfig by remember { mutableStateOf<AiProviderConfig?>(null) }
     val notifPermission = rememberNotificationPermissionGate()
-
-    fun requireNotifPermission(action: () -> Unit) = notifPermission.require(action)
 
     // imePadding BEFORE verticalScroll so focused fields stay above the keyboard.
     Column(
@@ -99,26 +98,7 @@ fun SettingsScreen(nav: Nav) {
             )
         }
 
-        SectionHeader(title = "Theme", subtitle = "Dark is the FL default; System follows your device")
-        SingleChoiceSegmentedButtonRow(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-        ) {
-            listOf(
-                ThemeMode.System to "System",
-                ThemeMode.Dark to "Dark",
-                ThemeMode.Light to "Light",
-            ).forEachIndexed { index, (mode, label) ->
-                SegmentedButton(
-                    selected = state.settings.themeMode == mode,
-                    onClick = { viewModel.setThemeMode(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
-                    label = { Text(text = label) },
-                )
-            }
-        }
+        ThemeSection(selected = state.settings.themeMode, onSelect = viewModel::setThemeMode)
 
         SectionHeader(
             title = "AI providers",
@@ -180,149 +160,10 @@ fun SettingsScreen(nav: Nav) {
             )
         }
 
-        SectionHeader(title = "Notifications", subtitle = "Daily airdrop reminders and network alerts")
-        if (!notifPermission.granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            InlineBanner(
-                text =
-                    if (notifPermission.deniedNote) {
-                        "Notification permission was denied. Enable it in system settings to receive reminders."
-                    } else {
-                        "Notification permission is required for reminders."
-                    },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                severity = BannerSeverity.Warning,
-            )
-        }
-        val notifications = state.settings.notifications
-        ToggleRow(
-            title = "Daily airdrop reminder",
-            subtitle = "Reminds you to complete the day's testnet tasks",
-            checked = notifications.dailyReminderEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    requireNotifPermission { viewModel.setDailyReminder(true) }
-                } else {
-                    viewModel.setDailyReminder(false)
-                }
-            },
-        )
-        if (notifications.dailyReminderEnabled) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    "Reminder time: %02d:%02d".format(notifications.reminderHour, notifications.reminderMinute),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    "Hour",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = notifications.reminderHour.toFloat(),
-                    onValueChange = { viewModel.setReminderTime(it.toInt(), notifications.reminderMinute) },
-                    valueRange = 0f..23f,
-                    steps = 22,
-                )
-                Text(
-                    "Minute",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = notifications.reminderMinute.toFloat(),
-                    onValueChange = { viewModel.setReminderTime(notifications.reminderHour, it.toInt()) },
-                    valueRange = 0f..59f,
-                    steps = 58,
-                )
-            }
-        }
-        ToggleRow(
-            title = "Faucet reminders",
-            subtitle = "Alerts when the testnet faucet is ready to claim",
-            checked = notifications.faucetReminderEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    requireNotifPermission { viewModel.setFaucetReminder(true) }
-                } else {
-                    viewModel.setFaucetReminder(false)
-                }
-            },
-        )
-        ToggleRow(
-            title = "Snapshot alerts",
-            subtitle = "Warns as genesis snapshot dates approach",
-            checked = notifications.snapshotAlertsEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    requireNotifPermission { viewModel.setSnapshotAlerts(true) }
-                } else {
-                    viewModel.setSnapshotAlerts(false)
-                }
-            },
-        )
-        ToggleRow(
-            title = "AI opportunity alerts",
-            subtitle = "A background agent suggests the next best participation action",
-            checked = notifications.aiAlertsEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    requireNotifPermission { viewModel.setAiAlerts(true) }
-                } else {
-                    viewModel.setAiAlerts(false)
-                }
-            },
-        )
-        ToggleRow(
-            title = "Faucet ready alerts",
-            subtitle = "Fires when the active wallet can claim again",
-            checked = notifications.faucetReadyAlerts,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    requireNotifPermission { viewModel.setFaucetReadyAlerts(true) }
-                } else {
-                    viewModel.setFaucetReadyAlerts(false)
-                }
-            },
-        )
-        ToggleRow(
-            title = "Announcement alerts",
-            subtitle = "Docs changes, releases and faucet pool events",
-            checked = notifications.announcementAlerts,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    requireNotifPermission { viewModel.setAnnouncementAlerts(true) }
-                } else {
-                    viewModel.setAnnouncementAlerts(false)
-                }
-            },
-        )
-        ToggleRow(
-            title = "Auto-claim faucet grants",
-            subtitle = "The app claims for the active wallet when eligible",
-            checked = notifications.autoClaimEnabled,
-            onCheckedChange = viewModel::setAutoClaim,
-        )
-        if (notifications.autoClaimEnabled) {
-            InlineBanner(
-                text =
-                    "The app will claim for the ACTIVE wallet when eligible. Never for " +
-                        "captcha-gated pools. Respects quiet hours and daily IP caps.",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                severity = BannerSeverity.Warning,
-            )
-        }
-        ToggleRow(
-            title = "Quiet hours",
-            subtitle = "No notifications during the quiet window; jobs still run",
-            checked = notifications.quietHoursEnabled,
-            onCheckedChange = viewModel::setQuietHours,
-        )
-        if (notifications.quietHoursEnabled) {
-            QuietHoursCard(prefs = notifications, onChange = viewModel::setQuietWindow)
-        }
-        ReminderFrequencyCard(
-            selectedHours = notifications.reminderFrequencyHours,
-            onSelect = viewModel::setReminderFrequency,
+        NotificationsSection(
+            viewModel = viewModel,
+            notifications = state.settings.notifications,
+            permissionGate = notifPermission,
         )
 
         SectionHeader(title = "Network", subtitle = "Substrate JSON-RPC endpoint")
@@ -342,6 +183,186 @@ fun SettingsScreen(nav: Nav) {
         SectionHeader(title = "About", subtitle = "FL Toolkit for FLOP testnet")
         AboutCard(nav = nav)
     }
+}
+
+/** Theme mode switcher: system / dark / light. */
+@Composable
+private fun ThemeSection(
+    selected: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    SectionHeader(title = "Theme", subtitle = "Dark is the FL default; System follows your device")
+    SingleChoiceSegmentedButtonRow(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+    ) {
+        listOf(
+            ThemeMode.System to "System",
+            ThemeMode.Dark to "Dark",
+            ThemeMode.Light to "Light",
+        ).forEachIndexed { index, (mode, label) ->
+            SegmentedButton(
+                selected = selected == mode,
+                onClick = { onSelect(mode) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
+                label = { Text(text = label) },
+            )
+        }
+    }
+}
+
+/** Notification toggles, reminder timing, quiet hours and cadence. */
+@Composable
+private fun NotificationsSection(
+    viewModel: SettingsViewModel,
+    notifications: NotificationPrefs,
+    permissionGate: NotificationPermissionGate,
+) {
+    SectionHeader(title = "Notifications", subtitle = "Daily airdrop reminders and network alerts")
+    if (!permissionGate.granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        InlineBanner(
+            text =
+                if (permissionGate.deniedNote) {
+                    "Notification permission was denied. Enable it in system settings to receive reminders."
+                } else {
+                    "Notification permission is required for reminders."
+                },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            severity = BannerSeverity.Warning,
+        )
+    }
+    ToggleRow(
+        title = "Daily airdrop reminder",
+        subtitle = "Reminds you to complete the day's testnet tasks",
+        checked = notifications.dailyReminderEnabled,
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                permissionGate.require { viewModel.setDailyReminder(true) }
+            } else {
+                viewModel.setDailyReminder(false)
+            }
+        },
+    )
+    if (notifications.dailyReminderEnabled) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(
+                "Reminder time: %02d:%02d".format(notifications.reminderHour, notifications.reminderMinute),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Hour",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = notifications.reminderHour.toFloat(),
+                onValueChange = { viewModel.setReminderTime(it.toInt(), notifications.reminderMinute) },
+                valueRange = 0f..23f,
+                steps = 22,
+            )
+            Text(
+                "Minute",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = notifications.reminderMinute.toFloat(),
+                onValueChange = { viewModel.setReminderTime(notifications.reminderHour, it.toInt()) },
+                valueRange = 0f..59f,
+                steps = 58,
+            )
+        }
+    }
+    ToggleRow(
+        title = "Faucet reminders",
+        subtitle = "Alerts when the testnet faucet is ready to claim",
+        checked = notifications.faucetReminderEnabled,
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                permissionGate.require { viewModel.setFaucetReminder(true) }
+            } else {
+                viewModel.setFaucetReminder(false)
+            }
+        },
+    )
+    ToggleRow(
+        title = "Snapshot alerts",
+        subtitle = "Warns as genesis snapshot dates approach",
+        checked = notifications.snapshotAlertsEnabled,
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                permissionGate.require { viewModel.setSnapshotAlerts(true) }
+            } else {
+                viewModel.setSnapshotAlerts(false)
+            }
+        },
+    )
+    ToggleRow(
+        title = "AI opportunity alerts",
+        subtitle = "A background agent suggests the next best participation action",
+        checked = notifications.aiAlertsEnabled,
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                permissionGate.require { viewModel.setAiAlerts(true) }
+            } else {
+                viewModel.setAiAlerts(false)
+            }
+        },
+    )
+    ToggleRow(
+        title = "Faucet ready alerts",
+        subtitle = "Fires when the active wallet can claim again",
+        checked = notifications.faucetReadyAlerts,
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                permissionGate.require { viewModel.setFaucetReadyAlerts(true) }
+            } else {
+                viewModel.setFaucetReadyAlerts(false)
+            }
+        },
+    )
+    ToggleRow(
+        title = "Announcement alerts",
+        subtitle = "Docs changes, releases and faucet pool events",
+        checked = notifications.announcementAlerts,
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                permissionGate.require { viewModel.setAnnouncementAlerts(true) }
+            } else {
+                viewModel.setAnnouncementAlerts(false)
+            }
+        },
+    )
+    ToggleRow(
+        title = "Auto-claim faucet grants",
+        subtitle = "The app claims for the active wallet when eligible",
+        checked = notifications.autoClaimEnabled,
+        onCheckedChange = viewModel::setAutoClaim,
+    )
+    if (notifications.autoClaimEnabled) {
+        InlineBanner(
+            text =
+                "The app will claim for the ACTIVE wallet when eligible. Never for " +
+                    "captcha-gated pools. Respects quiet hours and daily IP caps.",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            severity = BannerSeverity.Warning,
+        )
+    }
+    ToggleRow(
+        title = "Quiet hours",
+        subtitle = "No notifications during the quiet window; jobs still run",
+        checked = notifications.quietHoursEnabled,
+        onCheckedChange = viewModel::setQuietHours,
+    )
+    if (notifications.quietHoursEnabled) {
+        QuietHoursCard(prefs = notifications, onChange = viewModel::setQuietWindow)
+    }
+    ReminderFrequencyCard(
+        selectedHours = notifications.reminderFrequencyHours,
+        onSelect = viewModel::setReminderFrequency,
+    )
 }
 
 /** Visible state of the notification-permission gate. */
@@ -466,7 +487,7 @@ private fun NetworkRpcCard(
 /** Quiet-hours window sliders (start / end hour). */
 @Composable
 private fun QuietHoursCard(
-    prefs: com.secretarrow.flgo.core.data.model.NotificationPrefs,
+    prefs: NotificationPrefs,
     onChange: (Int, Int) -> Unit,
 ) {
     Column(Modifier.padding(horizontal = 16.dp)) {

@@ -4,7 +4,8 @@ A native Android companion for the **FLOP Network testnet**: a pure-Kotlin +
 Jetpack Compose app (package `com.secretarrow.flgo`, single `:app` module, Hilt,
 Room, DataStore, WorkManager, Navigation 3, Material 3, OkHttp) for honest
 testnet participation — multi-wallet management, signed faucet claims, campaign
-tracking and AI-assisted research. v1.1.0 is the first feature release of FL GO.
+tracking and AI-assisted research. v1.1.0 was the first feature release of FL GO;
+v1.2.0 sharpens the faucet success rate (see below).
 
 The FLOP public testnet has been live since 24 November 2026 and is currently
 **officially unscored**: activity today earns no vouchers. Voucher earning starts
@@ -25,15 +26,22 @@ the anti-sybil rules.
   create 1–50 wallets per batch with progress and cancel; searchable list with
   count badge; rename, delete with confirm; per-wallet detail (DID, activity,
   claims, explorer links); encrypted seed storage; duplicate-import detection.
-- **Signed faucet claims** — `FaucetClientV2` mirrors the official
-  `@flop-labs/sdk` agent-claim protocol: `GET /chain` identity check (testnet +
-  D10 genesis) before anything is signed, sr25519 signature over
-  `flop-faucet-agent/v1|<genesis>|<address>|<nonce>`, `POST
-  /v1/testnet/agent-claims`, typed outcomes (Granted / Refused / Unknown /
-  RequiresWeb), retries scheduled at `Retry-After`/`nextEligibleAt`,
-  reconciliation of unknown outcomes with the same signed request, web-faucet
-  fallback for the captcha-gated (Turnstile) chat-starter pool, and per-IP cap
-  awareness.
+- **Signed faucet claims with a success-rate engine** — `FaucetClientV2`
+  mirrors the official `@flop-labs/sdk` agent-claim protocol: `GET /chain`
+  identity check (testnet + D10 genesis) before anything is signed, sr25519
+  signature over `flop-faucet-agent/v1|<genesis>|<address>|<nonce>`, `POST`
+  the server-advertised `claimPath`, typed outcomes (Granted / Refused /
+  Unknown / RequiresWeb) and reconciliation of unknown outcomes with the same
+  signed request, web-faucet fallback for the captcha-gated (Turnstile)
+  chat-starter pool. v1.2.0 adds a nine-rule local eligibility engine that
+  predicts refusals BEFORE they happen — funding, shared daily-cap window,
+  per-wallet cooldown, pool availability (`nextFreeAt`), the refill spend
+  gate (≥ 0.5 FLOP of test FLOP spent on inference, `rolloverRequiresSpend`)
+  and an honest per-IP grant estimate that counts only GRANTED grants (the
+  server never counts refused attempts) — plus combined retry scheduling that
+  merges `Retry-After`, `nextEligibleAt`, pool/daily-cap `nextFreeAt` and IP
+  cooldown into one deterministic, jittered one-shot, and a fast reconcile
+  pass 5 minutes after any Unknown outcome.
 - **Airdrop participation center** — campaigns with phase badges (unscored /
   scored / completed), a personalized checklist over the bundled task catalog
   (Setup/Daily/Advanced/Safety), announcements detected from the official docs
@@ -105,8 +113,10 @@ All builds, tests, signing and releases run through GitHub Actions
 - `android-ci.yml` — ktlint, detekt, Android Lint, unit + Robolectric tests,
   `assembleDebug`; plus a dependencies job (Gradle wrapper validation + full
   dependency resolution).
-- `android-e2e.yml` — instrumented tests on an API 35 arm64 emulator (macOS
-  runner).
+- `android-e2e.yml` — instrumented tests on an API 35 x86_64 emulator with
+  KVM acceleration (Linux runner; the macOS arm64 path regressed when the
+  emulator action started installing emulator 37.x, which times out before
+  boot there).
 - `auto-fix.yml` — daily `ktlint -F` commit.
 - `release.yml` — on tag `vX.Y.Z`: unzip the keystore archive (password from
   the `FL_KEYSIGN_ZIP_PASSWORD` secret), build + sign per-ABI APK splits

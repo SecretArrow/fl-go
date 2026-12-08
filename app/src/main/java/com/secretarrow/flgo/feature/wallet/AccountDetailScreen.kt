@@ -2,7 +2,6 @@ package com.secretarrow.flgo.feature.wallet
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flgo.core.data.model.ClaimRecord
 import com.secretarrow.flgo.core.data.model.FaucetClaimState
+import com.secretarrow.flgo.core.data.model.WalletAccount
 import com.secretarrow.flgo.core.designsystem.AddressChip
 import com.secretarrow.flgo.core.designsystem.BannerSeverity
 import com.secretarrow.flgo.core.designsystem.EmptyState
@@ -131,34 +129,7 @@ private fun AccountDetailContent(
                 .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = account.name,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            if (state.isActive) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                    )
-                    Text(
-                        text = "Active",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-            }
-        }
-        if (!state.isActive) {
-            FlOutlinedButton(text = "Set as active wallet", onClick = viewModel::setActive)
-        }
+        AccountHeader(state = state, onSetActive = viewModel::setActive)
         if (copied) {
             InlineBanner(text = "Address copied to clipboard.", severity = BannerSeverity.Success)
         }
@@ -168,44 +139,14 @@ private fun AccountDetailContent(
         }
 
         // Identity + QR
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                    .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = account.address,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AddressChip(
-                    address = account.address,
-                    onCopy = { address ->
-                        copied = true
-                        copyToClipboard(context, address)
-                    },
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlTextButton(text = "Copy address", onClick = {
-                    copied = true
-                    copyToClipboard(context, account.address)
-                })
-                FlTextButton(text = "View on explorer", onClick = { nav.openExternal(explorerAccountUrl(account.address)) })
-            }
-            PublicKeyRow(publicKeyHex = account.publicKeyHex, onCopy = {
+        IdentityCard(
+            account = account,
+            nav = nav,
+            onCopied = { value ->
                 copied = true
-                copyToClipboard(context, account.publicKeyHex)
-            })
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                QrCode(data = account.address, sizeDp = 180)
-            }
-        }
+                copyToClipboard(context, value)
+            },
+        )
 
         // Balance stats
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -259,96 +200,14 @@ private fun AccountDetailContent(
         )
 
         // Recovery phrase (hold to reveal)
-        SectionHeader(title = "Recovery phrase", subtitle = "Encrypted on this device")
-        InlineBanner(
-            text =
-                "Never share your recovery phrase. The FLOP team will never ask for it. " +
-                    "Anyone holding it controls your wallet.",
-            severity = BannerSeverity.Warning,
+        SecretRevealSection(
+            state = state,
+            viewModel = viewModel,
+            onSeedCopied = { value ->
+                copied = true
+                copyToClipboard(context, value)
+            },
         )
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                viewModel.onSeedHoldStarted()
-                                try {
-                                    awaitRelease()
-                                } finally {
-                                    viewModel.onSeedHoldEnded()
-                                }
-                            },
-                        )
-                    },
-        ) {
-            val seed = state.seed
-            if (state.seedVisible && seed != null) {
-                // The phrase only exists in memory while held; SecureReveal adds its
-                // own gate (biometric / hold) in front of the plaintext.
-                SecureReveal(
-                    revealLabel = "Hold to reveal recovery phrase",
-                    secretContent = {
-                        Column(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceVariant,
-                                        RoundedCornerShape(16.dp),
-                                    ).border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(16.dp),
-                                    ).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = seed,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFamily),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                            )
-                            FlTextButton(
-                                text = "Copy phrase",
-                                onClick = {
-                                    copied = true
-                                    copyToClipboard(context, seed)
-                                },
-                            )
-                        }
-                    },
-                )
-            } else {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Hold to reveal recovery phrase",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Keep holding while you read it — it hides when you let go.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
 
         // Encrypted backup export (share sheet)
         BackupExportCard(
@@ -367,6 +226,130 @@ private fun AccountDetailContent(
             onCancel = viewModel::cancelDelete,
             onConfirm = viewModel::delete,
         )
+    }
+}
+
+/** Screen title with the active-wallet badge and the switch action. */
+@Composable
+private fun AccountHeader(
+    state: AccountDetailUiState.Content,
+    onSetActive: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = state.account.name,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (state.isActive) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                )
+                Text(
+                    text = "Active",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+        }
+    }
+    if (!state.isActive) {
+        FlOutlinedButton(text = "Set as active wallet", onClick = onSetActive)
+    }
+}
+
+/** Identity + QR card: address, copy affordances, public key and the receive QR. */
+@Composable
+private fun IdentityCard(
+    account: WalletAccount,
+    nav: Nav,
+    onCopied: (String) -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = account.address,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddressChip(address = account.address, onCopy = onCopied)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlTextButton(text = "Copy address", onClick = { onCopied(account.address) })
+            FlTextButton(text = "View on explorer", onClick = { nav.openExternal(explorerAccountUrl(account.address)) })
+        }
+        PublicKeyRow(publicKeyHex = account.publicKeyHex, onCopy = { onCopied(account.publicKeyHex) })
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            QrCode(data = account.address, sizeDp = 180)
+        }
+    }
+}
+
+/** Recovery phrase section: warning banner plus the SecureReveal hold-to-reveal flow. */
+@Composable
+private fun SecretRevealSection(
+    state: AccountDetailUiState.Content,
+    viewModel: AccountDetailViewModel,
+    onSeedCopied: (String) -> Unit,
+) {
+    SectionHeader(title = "Recovery phrase", subtitle = "Encrypted on this device")
+    InlineBanner(
+        text =
+            "Never share your recovery phrase. The FLOP team will never ask for it. " +
+                "Anyone holding it controls your wallet.",
+        severity = BannerSeverity.Warning,
+    )
+    // SecureReveal is the single gate: its hold-to-reveal card runs the flow,
+    // the phrase is decrypted only while the reveal window is open, and every
+    // hide (auto or manual) drops the plaintext from memory again.
+    SecureReveal(
+        revealLabel = "Hold to reveal recovery phrase",
+        onReveal = { viewModel.onSeedHoldStarted() },
+        onHidden = { viewModel.onSeedHoldEnded() },
+    ) {
+        val seed = state.seed
+        if (seed != null) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            RoundedCornerShape(16.dp),
+                        ).border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(16.dp),
+                        ).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = seed,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFamily),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                FlTextButton(
+                    text = "Copy phrase",
+                    onClick = { onSeedCopied(seed) },
+                )
+            }
+        }
     }
 }
 

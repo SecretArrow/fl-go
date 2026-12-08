@@ -60,7 +60,8 @@ private enum class BiometricGate {
  * The secret [content] stays hidden behind a "Hold to reveal" card: pressing
  * and holding fills a progress ring over [holdMillis]; once the ring is full,
  * [onReveal] runs and the secret is shown for [revealMillis] before it hides
- * itself again (a "Hide now" button hides it early). Feedback — including
+ * itself again (a "Hide now" button hides it early). Every exit from the revealed state also runs [onHidden],
+ * so callers can drop the plaintext from memory. Feedback — including
  * biometric problems — is always rendered inline (never a toast).
  *
  * When [requireBiometric] is true and the device has usable biometrics, the
@@ -79,6 +80,7 @@ fun SecureReveal(
     requireBiometric: Boolean = false,
     holdMillis: Long = 700L,
     revealMillis: Long = 10_000L,
+    onHidden: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -130,11 +132,21 @@ fun SecureReveal(
         )
     }
 
-    // Revealed secrets auto-hide after the reveal window.
+    // Revealed secrets auto-hide after the reveal window. Every exit from the
+    // revealed state — the auto-hide below or the "Hide now" button — reports
+    // back through [onHidden] exactly once.
+    var wasRevealed by remember { mutableStateOf(false) }
     LaunchedEffect(revealed) {
-        if (revealed) {
-            delay(revealMillis)
-            revealed = false
+        when {
+            revealed -> {
+                wasRevealed = true
+                delay(revealMillis)
+                revealed = false
+            }
+            wasRevealed -> {
+                wasRevealed = false
+                onHidden()
+            }
         }
     }
 

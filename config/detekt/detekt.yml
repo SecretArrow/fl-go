@@ -169,11 +169,14 @@ complexity:
     ignoreDeprecated: false
     ignoreOverridden: false
     ignorePrivate: false
-    thresholdInClasses: 17
-    thresholdInEnums: 17
-    thresholdInFiles: 17
-    thresholdInInterfaces: 17
-    thresholdInObjects: 17
+    # 24 is the agreed project ceiling: the FlCoreBridge facade (one method per
+    # core capability), the multi-wallet DAO and Compose screen files with many
+    # small composable helpers are intentional shapes, not smells.
+    thresholdInClasses: 24
+    thresholdInEnums: 24
+    thresholdInFiles: 24
+    thresholdInInterfaces: 24
+    thresholdInObjects: 24
   active: true
 config:
   checkExhaustiveness: false

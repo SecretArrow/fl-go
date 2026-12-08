@@ -25,7 +25,7 @@ import kotlinx.serialization.json.Json
  *   (name, address, public key, word count and the decrypted recovery phrase
  *   via [WalletRepository.revealM[mnemonic]) into one JSON document and seals it
  *   with AES-256-GCM under a key derived from the user's backup passphrase
- *   with PBKDF2-HMAC-SHA512 (210 000 iterations). Import via the `import`
+ *   with PBKDF2-HMAC-SHA512 (210 000 iterations). Import via the `importBackup`
  *   function validates the container and returns typed results — a wrong
  *   passphrase or a tampered file yields [ImportResult.error], never an
  *   exception. Export is always an explicit user action; the passphrase only
@@ -129,7 +129,7 @@ object BackupExporter {
      * Outcome of decoding a v2 backup. On success [imported] lists the wallet
      * entries the caller may persist via `WalletRepository.importWallet`
      * (per entry, in order); [skippedDuplicates] counts entries whose address
-     * was already present in the backup or in [import]'s `knownAddresses`.
+     * was already present in the backup or in [importBackup]'s `knownAddresses`.
      * On failure [error] carries one of the `ERROR_*` strings and no
      * exception is ever thrown.
      */
@@ -197,7 +197,7 @@ object BackupExporter {
      *   matching one of them (or an earlier entry of the same backup) are
      *   counted in [ImportResult.skippedDuplicates] instead of [ImportResult.imported].
      */
-    fun `import`(
+    fun importBackup(
         payload: ByteArray,
         passphrase: String,
         knownAddresses: Set<String> = emptySet(),

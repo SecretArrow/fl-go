@@ -81,16 +81,29 @@ open class AnnouncementClient(
         val entries = mutableListOf<ReleaseEntry>()
         var cursor = 0
         while (true) {
-            val start = text.indexOf("<entry", cursor)
-            if (start < 0) break
-            val openEnd = text.indexOf('>', start)
-            val end = text.indexOf(ENTRY_CLOSE, start)
-            if (openEnd < 0 || end < 0 || openEnd > end) break
-            val block = text.substring(openEnd + 1, end)
-            cursor = end + ENTRY_CLOSE.length
+            val (block, next) = nextEntry(text, cursor) ?: break
+            cursor = next
             parseEntry(block)?.let { entries += it }
         }
         return entries
+    }
+
+    /**
+     * Locates the next `<entry>` block at or after [cursor]. Returns the block's
+     * inner text and the scan cursor just past `</entry>`, or null when scanning
+     * must stop: no further open tag, no `>` on it, no closing tag, or the open
+     * tag's `>` landing after the closing tag.
+     */
+    private fun nextEntry(
+        text: String,
+        cursor: Int,
+    ): Pair<String, Int>? {
+        val start = text.indexOf("<entry", cursor)
+        if (start < 0) return null
+        val openEnd = text.indexOf('>', start)
+        val end = text.indexOf(ENTRY_CLOSE, start)
+        if (openEnd < 0 || end < 0 || openEnd > end) return null
+        return text.substring(openEnd + 1, end) to end + ENTRY_CLOSE.length
     }
 
     /** Maps one `<entry>` block; returns null when the block has no usable id. */

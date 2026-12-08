@@ -10,7 +10,6 @@ import com.secretarrow.flgo.core.data.db.FaucetClaimEntity
 import com.secretarrow.flgo.core.data.db.FlDatabase
 import com.secretarrow.flgo.core.data.db.WalletAccountEntity
 import com.secretarrow.flgo.core.data.db.WalletDao
-import com.secretarrow.flgo.core.data.model.ClaimEligibility
 import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flgo.core.data.model.FaucetChainInfo
 import com.secretarrow.flgo.core.data.model.FaucetClaimState
@@ -134,8 +133,14 @@ class FaucetRepositoryImplTest {
             assertEquals(TEST_ADDRESS, activityRepository.recorded.single().address)
             assertEquals("Faucet claim granted: 1 FLOP", activityRepository.recorded.single().detail)
 
-            // The follow-up ready check is scheduled at the cooldown end.
-            assertEquals(listOf<Long?>(record.requestedAtEpochMs + DAY_MS), retryScheduler.scheduled)
+            // The follow-up ready check is scheduled at the cooldown end plus
+            // the deterministic +30–120 s nonce jitter.
+            val cooldownEnd = record.requestedAtEpochMs + DAY_MS
+            val scheduledAt = requireNotNull(retryScheduler.scheduled.single())
+            assertTrue(
+                "expected $scheduledAt within [$cooldownEnd, ${cooldownEnd + JITTER_MAX_MS}]",
+                scheduledAt >= cooldownEnd && scheduledAt <= cooldownEnd + JITTER_MAX_MS,
+            )
         }
 
     @Test
@@ -208,9 +213,11 @@ class FaucetRepositoryImplTest {
         }
 
     @Test
-    fun `claim refuses locally once the per-IP daily grant cap is exhausted`() =
+    fun `claim refuses locally once the per-IP daily grant budget is used up`() =
         runTest {
             insertWalletRow()
+            // The server counts GRANTED grants per IP, so the local estimate
+            // counts only Granted rows — three grants today exhaust it.
             repeat(3) { index ->
                 claimDao.insert(
                     FaucetClaimEntity(
@@ -231,7 +238,7 @@ class FaucetRepositoryImplTest {
 
             assertEquals(ClaimOutcomeKind.Refused, record.kind)
             assertEquals("local_ineligible", record.reason)
-            assertEquals("Daily IP grant limit reached", record.message)
+            assertEquals("Daily IP grant budget likely used on this network (local estimate)", record.message)
             assertTrue(bridge.faucetClaimSignedCalls.isEmpty())
             assertTrue(bridge.sr25519SignCalls.isEmpty())
         }
@@ -268,8 +275,13 @@ class FaucetRepositoryImplTest {
             assertEquals(nextEligible, state.nextEligibleAtEpochMs)
             assertEquals(0L, state.lifetimeGrantedFlop)
             assertEquals(1, state.claimCount)
-            // The ready check is scheduled at the server-provided next window.
-            assertEquals(listOf<Long?>(nextEligible), retryScheduler.scheduled)
+            // The ready check is scheduled at the server-provided next window
+            // plus the deterministic +30–120 s nonce jitter.
+            val scheduledAt = requireNotNull(retryScheduler.scheduled.single())
+            assertTrue(
+                "expected $scheduledAt within [$nextEligible, ${nextEligible + JITTER_MAX_MS}]",
+                scheduledAt >= nextEligible && scheduledAt <= nextEligible + JITTER_MAX_MS,
+            )
         }
 
     @Test
@@ -290,8 +302,10 @@ class FaucetRepositoryImplTest {
                 "Faucet claim outcome unknown — it will be retried with the same signature",
                 activityRepository.recorded.single().detail,
             )
-            // No definitive answer: the follow-up moment is unknown (null).
+            // No definitive answer: the follow-up moment is unknown (null),
+            // but a one-shot reconciliation pass is booked for five minutes out.
             assertEquals(listOf<Long?>(null), retryScheduler.scheduled)
+            assertEquals(listOf(RECONCILE_ONCE_DELAY_MS), retryScheduler.reconcileScheduled)
         }
 
     // ------------------------------------------------------------------
@@ -424,16 +438,15 @@ class FaucetRepositoryImplTest {
     fun `claimEligibility reports the honest local gates`() =
         runTest {
             insertWalletRow()
-            // No snapshot yet: the estimate refuses to promise anything.
-            assertEquals(
-                ClaimEligibility(eligible = false, reason = "Faucet status unavailable", expectedKind = "starter"),
-                repo.claimEligibility(ACCOUNT_ID),
-            )
-
-            repo.refreshStatus()
+            // The estimate hydrates the snapshot once for background callers,
+            // so the first call already sees the open, funded faucet.
             val ready = repo.claimEligibility(ACCOUNT_ID)
             assertTrue(ready.eligible)
             assertEquals("starter", ready.expectedKind)
+            assertEquals("Ready to claim a starter grant", ready.reason)
+            assertEquals(0, ready.ipGrantsUsedToday)
+            assertEquals(3, ready.ipGrantsPerDay)
+            assertNotNull(ready.poolRemainingFlop)
 
             // A recent grant puts the wallet into its cooldown window (and makes it a refill candidate).
             insertWalletRow(
@@ -532,6 +545,8 @@ class FaucetRepositoryImplTest {
         const val UNKNOWN_SIGNATURE = "0x" + "aa".repeat(64)
         const val HOUR_MS = 3_600_000L
         const val DAY_MS = 86_400_000L
+        const val JITTER_MAX_MS = 120_000L
+        const val RECONCILE_ONCE_DELAY_MS = 300_000L
     }
 }
 
@@ -540,7 +555,14 @@ class RecordingRetryScheduler : FaucetRetryScheduler {
     /** Every [scheduleReadyCheck] moment in call order (nulls included). */
     val scheduled = mutableListOf<Long?>()
 
+    /** Every [scheduleReconcileCheck] delay in call order. */
+    val reconcileScheduled = mutableListOf<Long>()
+
     override fun scheduleReadyCheck(atEpochMs: Long?) {
         scheduled += atEpochMs
+    }
+
+    override fun scheduleReconcileCheck(delayMs: Long) {
+        reconcileScheduled += delayMs
     }
 }

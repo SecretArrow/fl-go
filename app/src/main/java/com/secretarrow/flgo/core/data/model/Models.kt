@@ -111,6 +111,16 @@ data class FaucetStatusSnapshot(
     val chatStarterPool: FaucetPoolSnapshot? = null,
     val perClient: FaucetPerClientSnapshot? = null,
     val asOfEpochMs: Long,
+    /** When the SHARED faucet budget (faucet.dailyCap) frees up again; null while open. */
+    val dailyCapNextFreeAtEpochMs: Long? = null,
+    /** True when a refill grant is only paid after the previous grant was spent on inference. */
+    val rolloverRequiresSpend: Boolean? = null,
+    /** The official signed agent-claim route advertised by the faucet. */
+    val claimPath: String? = null,
+    /** SS58 address of the faucet signer (faucet.signer). */
+    val faucetSigner: String? = null,
+    /** True when the faucet's claim indexer is caught up with the chain. */
+    val indexerReady: Boolean? = null,
 )
 
 /** Faucet chain identity from GET /chain; verified before any claim is signed. */
@@ -192,6 +202,12 @@ data class ClaimEligibility(
     val nextEligibleAtEpochMs: Long? = null,
     /** "starter" (first grant) or "refill" (previous grant spent on inference). */
     val expectedKind: String,
+    /** Granted claims on this IP within the rolling 24 h window (local estimate; null when unknown). */
+    val ipGrantsUsedToday: Int? = null,
+    /** Server-advertised per-IP grant budget per rolling day (null when unknown). */
+    val ipGrantsPerDay: Int? = null,
+    /** Remaining FLOP in the pool the next claim would draw from (null when unknown). */
+    val poolRemainingFlop: Long? = null,
 )
 
 /** Aggregate network stats (flopmesh live + gpus snapshot). */

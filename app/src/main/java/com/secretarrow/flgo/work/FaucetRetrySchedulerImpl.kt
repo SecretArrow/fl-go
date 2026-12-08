@@ -34,8 +34,11 @@ internal fun readyCheckDelay(
  * this class enqueues the unique one-time [FaucetReadyWorker]
  * ("faucet-ready-check") at exactly that moment, with
  * [ExistingWorkPolicy.REPLACE] so a better-informed moment always wins over an
- * older one. Safe to call from any thread — WorkManager is thread-safe and
- * enqueues asynchronously.
+ * older one. Ambiguous (`Unknown`) claim outcomes additionally schedule the
+ * unique "faucet-reconcile-once" [ClaimReconcileWorker] pass, which repeats
+ * the SAME nonce+signature instead of waiting for the next periodic slot.
+ * Safe to call from any thread — WorkManager is thread-safe and enqueues
+ * asynchronously.
  */
 @Singleton
 class FaucetRetrySchedulerImpl
@@ -52,5 +55,21 @@ class FaucetRetrySchedulerImpl
                     .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                     .build(),
             )
+        }
+
+        override fun scheduleReconcileCheck(delayMs: Long) {
+            if (delayMs <= 0L) return
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                RECONCILE_ONCE_UNIQUE_NAME,
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<ClaimReconcileWorker>()
+                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .build(),
+            )
+        }
+
+        companion object {
+            /** Unique name of the one-shot reconciliation pass. */
+            const val RECONCILE_ONCE_UNIQUE_NAME = "faucet-reconcile-once"
         }
     }

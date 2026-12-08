@@ -397,8 +397,12 @@ class AiRepositoryImplTest {
             }
         }
 
-    /** The repo under test with a real [AiClient] pointed at [server] (tool loop active). */
-    private fun repoWithToolClient(server: MockWebServer): AiRepositoryImpl =
+    /**
+     * The repo under test with a real [AiClient] (tool loop active). The [ignored]
+     * server argument is deliberately unused: the client reads its base URL from
+     * the provider config the caller saves via [toolConfig].
+     */
+    private fun repoWithToolClient(ignored: MockWebServer): AiRepositoryImpl =
         AiRepositoryImpl(
             bridge,
             vault,

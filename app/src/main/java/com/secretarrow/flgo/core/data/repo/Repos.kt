@@ -169,6 +169,13 @@ interface FaucetRepository {
 interface FaucetRetryScheduler {
     /** Schedules a ready-check at [atEpochMs] (no-op when null or in the past). */
     fun scheduleReadyCheck(atEpochMs: Long?)
+
+    /**
+     * Schedules one one-shot reconciliation pass after [delayMs] (repeats the
+     * SAME nonce+signature for still-Unknown claims). Default no-op so test
+     * doubles only need to record what they care about.
+     */
+    fun scheduleReconcileCheck(delayMs: Long) {}
 }
 
 /** Detected ecosystem announcements (docs changes, releases, faucet events). */

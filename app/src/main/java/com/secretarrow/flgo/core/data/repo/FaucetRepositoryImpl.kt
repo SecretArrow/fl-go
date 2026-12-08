@@ -16,6 +16,7 @@ import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.WalletAccount
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,10 +155,7 @@ class FaucetRepositoryImpl
                             freeFlop = null,
                             nonce = null,
                         )
-                        retryScheduler.scheduleReadyCheck(
-                            walletState.nextEligibleAtEpochMs
-                                ?: result.retryAfterSeconds?.let { record.requestedAtEpochMs + it * MILLIS_PER_SECOND },
-                        )
+                        scheduleFollowUp(record, result, walletState, statusFlow.value, eligibility.expectedKind)
                         record
                     }
                 }
@@ -181,42 +179,43 @@ class FaucetRepositoryImpl
                 val now = System.currentTimeMillis()
                 for (record in claimDao.allUnreconciled()) {
                     if (now - record.requestedAtEpochMs > RECONCILE_STALE_MS) {
-                        claimDao.markOutcome(
-                            id = record.id,
-                            outcomeKind = record.outcomeKind,
-                            amountFlop = null,
-                            txHash = null,
-                            transferStatus = null,
-                            reason = STALE_REASON,
-                            action = null,
-                            message = "No definitive answer within 48 h — retries abandoned",
-                            retryAfterSeconds = null,
-                            nextEligibleAtEpochMs = null,
-                            nextFreeAtEpochMs = null,
-                            rewardGuidance = null,
-                            inferenceSpendUrl = null,
-                            reconciled = true,
+                        claimDao.update(
+                            record.copy(
+                                amountFlop = null,
+                                txHash = null,
+                                transferStatus = null,
+                                reason = STALE_REASON,
+                                action = null,
+                                message = "No definitive answer within 48 h — retries abandoned",
+                                retryAfterSeconds = null,
+                                nextEligibleAtEpochMs = null,
+                                nextFreeAtEpochMs = null,
+                                rewardGuidance = null,
+                                inferenceSpendUrl = null,
+                                reconciled = true,
+                            ),
                         )
                         resolved++
                         continue
                     }
                     val result = bridge.faucetClaimSigned(record.address, record.nonce, record.signatureHex)
                     val settled = result.kind != ClaimOutcomeKind.Unknown
-                    claimDao.markOutcome(
-                        id = record.id,
-                        outcomeKind = result.kind.name,
-                        amountFlop = result.amountFlop,
-                        txHash = result.txHash,
-                        transferStatus = result.transferStatus,
-                        reason = result.reason,
-                        action = result.action,
-                        message = result.message,
-                        retryAfterSeconds = result.retryAfterSeconds,
-                        nextEligibleAtEpochMs = result.nextEligibleAtEpochMs,
-                        nextFreeAtEpochMs = result.nextFreeAtEpochMs,
-                        rewardGuidance = result.rewardGuidance,
-                        inferenceSpendUrl = result.inferenceSpendUrl,
-                        reconciled = settled,
+                    claimDao.update(
+                        record.copy(
+                            outcomeKind = result.kind.name,
+                            amountFlop = result.amountFlop,
+                            txHash = result.txHash,
+                            transferStatus = result.transferStatus,
+                            reason = result.reason,
+                            action = result.action,
+                            message = result.message,
+                            retryAfterSeconds = result.retryAfterSeconds,
+                            nextEligibleAtEpochMs = result.nextEligibleAtEpochMs,
+                            nextFreeAtEpochMs = result.nextFreeAtEpochMs,
+                            rewardGuidance = result.rewardGuidance,
+                            inferenceSpendUrl = result.inferenceSpendUrl,
+                            reconciled = settled,
+                        ),
                     )
                     if (settled) {
                         if (result.kind == ClaimOutcomeKind.Granted) {
@@ -233,36 +232,184 @@ class FaucetRepositoryImpl
         // ------------------------------------------------------------------
 
         /**
-         * Rule order: missing status snapshot → funding → per-wallet cooldown →
-         * stored next-eligible window → per-IP rolling-day attempt cap. The
-         * attempt cap counts every persisted attempt (all outcomes, all
-         * accounts) because this device is exactly one IP to the faucet.
+         * Rule order (each rule mirrors a server-side limit; the server
+         * re-checks everything and has the final word):
+         * 1. missing status snapshot → unknown;
+         * 2. faucet not open / not funded → out of funds;
+         * 3. SHARED faucet daily budget exhausted → wait for the daily window;
+         * 4. per-wallet 24 h cooldown after the last claim;
+         * 5. stored next-eligible window from a previous server refusal;
+         * 6. the pool of the expected kind (starter → ordinaryStarter, refill →
+         *    refill) is drained; the captcha-gated chatStarter pool is never
+         *    claimed automatically;
+         * 7. refill requires the previous grant to have been spent on inference
+         *    first (unknown balance does not block — the server decides);
+         * 8. per-IP grant budget: the server counts GRANTED grants per IP, not
+         *    attempts, so the local estimate counts persisted `Granted`
+         *    outcomes in the rolling 24 h — a local estimate only (this device
+         *    is one IP to the faucet and the server keeps the real count);
+         * 9. otherwise eligible.
          */
         private suspend fun eligibility(
             account: WalletAccount,
             snapshot: FaucetStatusSnapshot?,
         ): ClaimEligibility {
             val state = claimStateOf(account.id)
-            val expectedKind =
-                if (state == null || state.lifetimeGrantedFlop <= 0L) EXPECTED_KIND_STARTER else EXPECTED_KIND_REFILL
+            val expectedKind = if (state == null || state.lifetimeGrantedFlop <= 0L) EXPECTED_KIND_STARTER else EXPECTED_KIND_REFILL
             val now = System.currentTimeMillis()
-            val dailyAttempts = claimDao.observeAll().first().count { it.requestedAtEpochMs >= now - ROLLING_DAY_MS }
+            val ipGrantsUsed = ipGrantsUsedToday(now)
+            val ipBudget = snapshot?.perClient?.ipGrantsPerDay ?: DEFAULT_IP_GRANTS_PER_DAY
+            val pool = poolFor(expectedKind, snapshot)
             val cooldownEnd = state?.lastClaimAtEpochMs?.plus((snapshot?.cooldownSeconds ?: 0L) * MILLIS_PER_SECOND)
             val storedWindow = state?.nextEligibleAtEpochMs
             val blocker =
                 when {
-                    snapshot == null -> REASON_STATUS_UNAVAILABLE to null
-                    !snapshot.funded || snapshot.status != FAUCET_STATUS_OPEN -> REASON_OUT_OF_FUNDS to null
-                    cooldownEnd != null && cooldownEnd > now -> REASON_COOLDOWN to cooldownEnd
-                    storedWindow != null && storedWindow > now -> REASON_NEXT_WINDOW to storedWindow
-                    dailyAttempts >= (snapshot.perClient?.ipGrantsPerDay ?: DEFAULT_IP_GRANTS_PER_DAY) -> REASON_IP_CAP to null
+                    snapshot == null -> Blocker(REASON_STATUS_UNAVAILABLE, null)
+                    !snapshot.funded || snapshot.status != FAUCET_STATUS_OPEN -> Blocker(REASON_OUT_OF_FUNDS, null)
+                    snapshot.dailyCapRemainingFlop <= 0 -> Blocker(REASON_DAILY_CAP, snapshot.dailyCapNextFreeAtEpochMs)
+                    cooldownEnd != null && cooldownEnd > now -> Blocker(REASON_COOLDOWN, cooldownEnd)
+                    storedWindow != null && storedWindow > now -> Blocker(REASON_NEXT_WINDOW, storedWindow)
+                    pool != null && pool.remainingFlop <= 0 -> Blocker("The $expectedKind pool is empty — it refills automatically", pool.nextFreeAtEpochMs)
+                    refillNeedsSpend(expectedKind, state, snapshot) -> Blocker(refillSpendReason(snapshot.minimumRefillSpendFlop), null)
+                    ipGrantsUsed >= ipBudget -> Blocker(REASON_IP_CAP, null)
                     else -> null
                 }
+            // Rich info for UI/tools: only meaningful once a snapshot exists.
+            val ipUsed = snapshot?.let { ipGrantsUsed }
+            val ipCap = snapshot?.perClient?.ipGrantsPerDay
+            val poolRemaining = snapshot?.let { pool?.remainingFlop }
             return if (blocker == null) {
-                ClaimEligibility(eligible = true, reason = "Ready to claim a $expectedKind grant", expectedKind = expectedKind)
+                ClaimEligibility(
+                    eligible = true,
+                    reason = "Ready to claim a $expectedKind grant",
+                    expectedKind = expectedKind,
+                    ipGrantsUsedToday = ipUsed,
+                    ipGrantsPerDay = ipCap,
+                    poolRemainingFlop = poolRemaining,
+                )
             } else {
-                ClaimEligibility(eligible = false, reason = blocker.first, nextEligibleAtEpochMs = blocker.second, expectedKind = expectedKind)
+                ClaimEligibility(
+                    eligible = false,
+                    reason = blocker.reason,
+                    nextEligibleAtEpochMs = blocker.nextEligibleAtEpochMs,
+                    expectedKind = expectedKind,
+                    ipGrantsUsedToday = ipUsed,
+                    ipGrantsPerDay = ipCap,
+                    poolRemainingFlop = poolRemaining,
+                )
             }
+        }
+
+        /** A blocking eligibility rule with its (optional) retry window. */
+        private data class Blocker(
+            val reason: String,
+            val nextEligibleAtEpochMs: Long?,
+        )
+
+        /**
+         * Local per-IP grant estimate for the rolling 24 h window: counts only
+         * persisted `Granted` outcomes across all wallets, because the server
+         * counts granted grants per IP — refused or ambiguous attempts are
+         * free. Honest estimate only; the server keeps the authoritative count.
+         */
+        private suspend fun ipGrantsUsedToday(now: Long): Int =
+            claimDao.observeAll().first().count {
+                it.outcomeKind == ClaimOutcomeKind.Granted.name && it.requestedAtEpochMs >= now - ROLLING_DAY_MS
+            }
+
+        /** The pool the next claim of [expectedKind] draws from (chatStarter is captcha-gated, never automatic). */
+        private fun poolFor(
+            expectedKind: String,
+            snapshot: FaucetStatusSnapshot?,
+        ): FaucetPoolSnapshot? =
+            when (expectedKind) {
+                EXPECTED_KIND_REFILL -> snapshot?.refillPool
+                else -> snapshot?.ordinaryStarterPool
+            }
+
+        /**
+         * True when a refill claim needs the previous grant spent on inference
+         * first. `refillEligible == null` (unknown balance) does not block —
+         * the server makes the final call.
+         */
+        private fun refillNeedsSpend(
+            expectedKind: String,
+            state: FaucetClaimState?,
+            snapshot: FaucetStatusSnapshot,
+        ): Boolean = expectedKind == EXPECTED_KIND_REFILL && snapshot.rolloverRequiresSpend == true && state?.refillEligible == false
+
+        /** Human-readable refill spend gate with a sensibly formatted minimum. */
+        private fun refillSpendReason(minimumSpendFlop: Double): String {
+            val whole = minimumSpendFlop.isFinite() && minimumSpendFlop == floor(minimumSpendFlop)
+            val amount = if (whole) minimumSpendFlop.toLong().toString() else minimumSpendFlop.toString()
+            return "Refill requires spending about $amount FLOP of test FLOP on inference first"
+        }
+
+        // ------------------------------------------------------------------
+        // Combined follow-up scheduling
+        // ------------------------------------------------------------------
+
+        /**
+         * Schedules ONE follow-up for a persisted claim outcome: the latest of
+         * every window the protocol and the snapshot provide — the wallet's
+         * cooldown / next-eligible window, the server's Retry-After /
+         * nextEligibleAt / nextFreeAt, the expected pool's next free moment and
+         * the shared daily-cap window. A refused outcome with no other window
+         * falls back to the last granted grant + the per-IP cooldown (the
+         * server counts grants per IP). A +30–120 s deterministic pseudo-jitter
+         * (from the nonce) spreads retries; the moment is capped at 24 h out.
+         * When nothing is known, nothing is scheduled. Ambiguous (`Unknown`)
+         * outcomes additionally get a one-shot reconciliation pass in five
+         * minutes that repeats the SAME nonce + signature.
+         */
+        private suspend fun scheduleFollowUp(
+            record: FaucetClaimEntity,
+            result: FaucetClaimV2Result,
+            walletState: FaucetClaimState,
+            snapshot: FaucetStatusSnapshot?,
+            expectedKind: String,
+        ) {
+            val now = System.currentTimeMillis()
+            val windows =
+                listOfNotNull(
+                    walletState.nextEligibleAtEpochMs,
+                    result.retryAfterSeconds?.let { record.requestedAtEpochMs + it * MILLIS_PER_SECOND },
+                    result.nextFreeAtEpochMs,
+                    result.nextEligibleAtEpochMs,
+                    poolFor(expectedKind, snapshot)?.nextFreeAtEpochMs,
+                    snapshot?.dailyCapNextFreeAtEpochMs,
+                )
+            val fallback = if (result.kind == ClaimOutcomeKind.Refused && windows.isEmpty()) lastGrantCooldownEnd(snapshot) else null
+            val nextAttempt =
+                (windows.maxOrNull() ?: fallback)
+                    ?.plus(jitterMs(record.nonce))
+                    ?.coerceAtMost(now + ROLLING_DAY_MS)
+            retryScheduler.scheduleReadyCheck(nextAttempt)
+            if (result.kind == ClaimOutcomeKind.Unknown) {
+                retryScheduler.scheduleReconcileCheck(RECONCILE_CHECK_DELAY_MS)
+            }
+        }
+
+        /** Deterministic +30–120 s pseudo-jitter derived from the claim nonce. */
+        private fun jitterMs(nonce: String): Long {
+            val step = (nonce.toLongOrNull() ?: 0L) % JITTER_STEPS
+            return JITTER_MIN_MS + step * MILLIS_PER_SECOND
+        }
+
+        /**
+         * End of the per-IP cooldown for the most recent granted grant (all
+         * wallets — the faucet counts per client/IP), used when a refusal
+         * carries no window of its own.
+         */
+        private suspend fun lastGrantCooldownEnd(snapshot: FaucetStatusSnapshot?): Long? {
+            val ipCooldownSeconds = snapshot?.perClient?.ipCooldownSeconds ?: return null
+            val lastGrantAt =
+                claimDao
+                    .observeAll()
+                    .first()
+                    .filter { it.outcomeKind == ClaimOutcomeKind.Granted.name }
+                    .maxOfOrNull { it.requestedAtEpochMs } ?: return null
+            return lastGrantAt + ipCooldownSeconds * MILLIS_PER_SECOND
         }
 
         /** The wallet row's cached claim state; corrupt JSON degrades to "unknown". */
@@ -450,9 +597,10 @@ class FaucetRepositoryImpl
             private const val REASON_ACCOUNT_MISSING = "Account not found"
             private const val REASON_STATUS_UNAVAILABLE = "Faucet status unavailable"
             private const val REASON_OUT_OF_FUNDS = "Faucet is out of funds — wait for a refill"
+            private const val REASON_DAILY_CAP = "Faucet daily budget exhausted — next window opens soon"
             private const val REASON_COOLDOWN = "Per-wallet 24h cooldown active"
             private const val REASON_NEXT_WINDOW = "Next claim window not open yet"
-            private const val REASON_IP_CAP = "Daily IP grant limit reached"
+            private const val REASON_IP_CAP = "Daily IP grant budget likely used on this network (local estimate)"
             private const val LOCAL_REFUSAL_REASON = "local_ineligible"
             private const val STALE_REASON = "stale"
             private const val AGENT_DAILY_CAP = "agent_daily_cap"
@@ -461,5 +609,8 @@ class FaucetRepositoryImpl
             private const val MILLIS_PER_SECOND = 1_000L
             private const val ROLLING_DAY_MS = 24L * 60 * 60 * 1_000
             private const val RECONCILE_STALE_MS = 48L * 60 * 60 * 1_000
+            private const val RECONCILE_CHECK_DELAY_MS = 5L * 60 * 1_000
+            private const val JITTER_MIN_MS = 30_000L
+            private const val JITTER_STEPS = 91
         }
     }

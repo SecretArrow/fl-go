@@ -1,6 +1,7 @@
 package com.secretarrow.flgo.work
 
 import android.content.Context
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -22,7 +23,11 @@ import kotlinx.coroutines.flow.first
  * enabled, and for the active wallet only — the rest of the wallet park is
  * served by the periodic cadence.
  *
- * - Auto-claim on: `FaucetRepository.claim(accountId, autoTriggered = true)`
+ * - Auto-claim on: `FaucetRepository.claimEligibility()` first — an ineligible
+ *   wallet is skipped with a log-safe reason (no addresses, no keys, no
+ *   signature material), so the engine's local caps decide how often the
+ *   worker actually fires. Eligible wallets run
+ *   `FaucetRepository.claim(accountId, autoTriggered = true)`
  *   (per-IP caps, cooldowns and captcha-pool handling live in the repository),
  *   then a "granted" (with amount) or "failed" notification on the faucet
  *   channel. These outcome notifications are tied to the auto-claim opt-in,
@@ -61,11 +66,22 @@ class FaucetReadyWorker
             return Result.success()
         }
 
-        /** Runs the opt-in auto claim and posts the outcome to the faucet channel. */
+        /**
+         * Runs the opt-in auto claim and posts the outcome to the faucet
+         * channel. The eligibility engine is consulted first: a wallet the
+         * local estimate blocks (cooldown, drained pool, IP grant budget…)
+         * is skipped before anything is signed. The logged reason is one of
+         * the engine's fixed human strings — never account-identifying data.
+         */
         private suspend fun autoClaim(
             accountId: String,
             prefs: NotificationPrefs,
         ) {
+            val eligibility = runCatching { faucetRepo.claimEligibility(accountId) }.getOrNull()
+            if (eligibility == null || !eligibility.eligible) {
+                Log.i(TAG, "auto-claim skipped: ${eligibility?.reason ?: "eligibility check failed"}")
+                return
+            }
             val record = runCatching { faucetRepo.claim(accountId, autoTriggered = true) }.getOrNull()
             if (NotificationTiming.isQuietHours(prefs)) return
             if (record != null && record.kind == ClaimOutcomeKind.Granted) {
@@ -94,5 +110,6 @@ class FaucetReadyWorker
 
         companion object {
             const val UNIQUE_NAME = "faucet-ready-check"
+            private const val TAG = "FaucetReadyWorker"
         }
     }

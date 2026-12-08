@@ -123,6 +123,7 @@ class FaucetClientV2(
         val chat = agent.obj("chatStarter") ?: JsonObject(emptyMap())
         val pools = agent.obj("pools") ?: JsonObject(emptyMap())
         val perClient = v.obj("perClient") ?: JsonObject(emptyMap())
+        val claimService = v.obj("claimService") ?: JsonObject(emptyMap())
         val ipPerDay = perClient.longOrNull("ipGrantsPerDay")?.toInt() ?: 0
         return FaucetStatusSnapshot(
             status = faucet.str("status") ?: "unknown",
@@ -150,6 +151,11 @@ class FaucetClientV2(
                     ipCooldownSeconds = perClient.longOrNull("ipCooldownSeconds") ?: 0,
                 ).takeIf { it.ipGrantsPerDay > 0 },
             asOfEpochMs = System.currentTimeMillis(),
+            dailyCapNextFreeAtEpochMs = isoToEpochMs(daily.str("nextFreeAt")),
+            rolloverRequiresSpend = agent.boolOrNull("rolloverRequiresSpend"),
+            claimPath = agent.str("claimPath"),
+            faucetSigner = faucet.str("signer"),
+            indexerReady = claimService.boolOrNull("indexerReady"),
         )
     }
 
@@ -169,7 +175,7 @@ class FaucetClientV2(
             val amount = obj.longOrNull("amount")
             val txHash = obj.str("txHash")
             val transferStatus = obj.str("status")?.takeIf { it == "included" || it == "finalized" }
-            return if (obj.boolOrNull("success") == true && amount != null && amount > 0 && txHash != null && txHashRegex.matches(txHash)) {
+            return if (isGrantedPayload(obj.boolOrNull("success"), amount, txHash)) {
                 FaucetClaimV2Result(
                     kind = ClaimOutcomeKind.Granted,
                     amountFlop = amount,
@@ -209,6 +215,13 @@ class FaucetClientV2(
             httpStatus = status,
         )
     }
+
+    /** SDK success contract: explicit success flag, positive amount and a well-formed tx hash. */
+    private fun isGrantedPayload(
+        success: Boolean?,
+        amount: Long?,
+        txHash: String?,
+    ): Boolean = success == true && amount != null && amount > 0 && txHash != null && txHashRegex.matches(txHash)
 
     private fun parseObject(text: String): JsonObject? = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
 

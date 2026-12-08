@@ -1,7 +1,6 @@
 package com.secretarrow.flgo.feature.wallet
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -28,16 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flgo.core.data.model.FaucetClaimState
 import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.WalletAccount
@@ -132,45 +125,20 @@ private fun WalletContent(
                 InlineBanner(text = "Address copied to clipboard.", severity = BannerSeverity.Success)
             }
         }
-        item(key = "header", contentType = "header") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Wallet",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.refreshing) {
-                    Text(
-                        text = "Syncing…",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = "${state.walletCount} / ${WalletRepository.MAX_WALLETS}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFamily),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier =
-                        Modifier
-                            .background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                RoundedCornerShape(8.dp),
-                            ).padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-        }
+        item(key = "header", contentType = "header") { WalletHeaderItem(state = state) }
         item(key = "claim-flow", contentType = "claim") {
             ClaimFlowArea(
                 claim = state.claim,
                 address = state.activeAccount?.address,
-                onBegin = viewModel::beginClaim,
-                onConfirm = viewModel::confirmClaim,
-                onCancel = viewModel::dismissClaim,
-                onDismiss = viewModel::dismissClaim,
-                onOpenWeb = { url -> nav.openExternal(url) },
-                onOpenExplorer = { address -> nav.openExternal(explorerAccountUrl(address)) },
+                actions =
+                    ClaimFlowActions(
+                        onBegin = viewModel::beginClaim,
+                        onConfirm = viewModel::confirmClaim,
+                        onCancel = viewModel::dismissClaim,
+                        onDismiss = viewModel::dismissClaim,
+                        onOpenWeb = { url -> nav.openExternal(url) },
+                        onOpenExplorer = { address -> nav.openExternal(explorerAccountUrl(address)) },
+                    ),
             )
         }
         if (state.offline) {
@@ -205,46 +173,12 @@ private fun WalletContent(
                 )
             }
         }
-        item(key = "actions", contentType = "actions") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlOutlinedButton(
-                    text = "Create",
-                    onClick = { nav.openCreateWallet() },
-                    modifier = Modifier.weight(1f),
-                )
-                FlOutlinedButton(
-                    text = "Import",
-                    onClick = { nav.openImportWallet() },
-                    modifier = Modifier.weight(1f),
-                )
-                FlOutlinedButton(
-                    text = "Batch create",
-                    onClick = { nav.openBatchCreate() },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+        item(key = "actions", contentType = "actions") { WalletActionButtons(nav = nav) }
         if (state.accounts.isNotEmpty()) {
             item(key = "search", contentType = "search") {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::setSearch,
-                    singleLine = true,
-                    enabled = true,
-                    label = { Text(text = "Search wallets") },
-                    placeholder = { Text(text = "Name or address") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setSearch("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .testTag("wallet_search"),
+                WalletSearchField(
+                    query = state.searchQuery,
+                    onQueryChange = viewModel::setSearch,
                 )
             }
         }
@@ -273,31 +207,7 @@ private fun WalletContent(
             }
         } else {
             item(key = "accounts-header", contentType = "header") {
-                SectionHeader(
-                    title = "Wallets",
-                    subtitle = "Tap a wallet to make it the active one",
-                    trailing = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text =
-                                    if (state.visibleAccounts.size == state.walletCount) {
-                                        "${state.walletCount}"
-                                    } else {
-                                        "${state.visibleAccounts.size} of ${state.walletCount}"
-                                    },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlTextButton(
-                                text = "Export address book",
-                                onClick = { shareAddressBook(context, state.accounts) },
-                            )
-                        }
-                    },
-                )
+                WalletListHeaderItem(state = state, onExport = { shareAddressBook(context, state.accounts) })
             }
             if (state.visibleAccounts.isEmpty()) {
                 item(key = "no-match", contentType = "banner") {
@@ -317,205 +227,142 @@ private fun WalletContent(
                     isActive = account.id == state.activeAccount?.id,
                     renaming = renamingId == account.id,
                     confirmingDelete = deletingId == account.id,
-                    onSwitchActive = { viewModel.setActive(account.id) },
-                    onOpenDetails = { nav.openAccount(account.id) },
-                    onRequestRename = { renamingId = account.id },
-                    onRenameSave = { name ->
-                        viewModel.rename(account.id, name)
-                        renamingId = null
-                    },
-                    onRenameCancel = { renamingId = null },
-                    onRequestDelete = { deletingId = account.id },
-                    onDeleteConfirm = {
-                        viewModel.delete(account.id)
-                        deletingId = null
-                    },
-                    onDeleteCancel = { deletingId = null },
-                    onCopy = { address ->
-                        copied = true
-                        copyToClipboard(context, address)
-                    },
+                    actions =
+                        WalletRowActions(
+                            onSwitchActive = { viewModel.setActive(account.id) },
+                            onOpenDetails = { nav.openAccount(account.id) },
+                            onRequestRename = { renamingId = account.id },
+                            onRenameSave = { name ->
+                                viewModel.rename(account.id, name)
+                                renamingId = null
+                            },
+                            onRenameCancel = { renamingId = null },
+                            onRequestDelete = { deletingId = account.id },
+                            onDeleteConfirm = {
+                                viewModel.delete(account.id)
+                                deletingId = null
+                            },
+                            onDeleteCancel = { deletingId = null },
+                        ),
                 )
             }
         }
     }
 }
 
-/** Claim-flow surface: review card, claiming banner, typed outcome, web fallback. */
+/** Screen header: title, sync indicator and the wallet-count badge. */
 @Composable
-private fun ClaimFlowArea(
-    claim: ClaimFlowUi,
-    address: String?,
-    onBegin: () -> Unit,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-    onDismiss: () -> Unit,
-    onOpenWeb: (String) -> Unit,
-    onOpenExplorer: (String) -> Unit,
-) {
-    when (claim) {
-        ClaimFlowUi.Idle -> Unit
-        ClaimFlowUi.Claiming ->
-            InlineBanner(text = "Claiming from the faucet…", severity = BannerSeverity.Info)
-        is ClaimFlowUi.Review ->
-            ClaimReviewCard(
-                review = claim,
-                onConfirm = onConfirm,
-                onCancel = onCancel,
-            )
-        is ClaimFlowUi.Outcome ->
-            ClaimOutcomeCard(
-                outcome = claim,
-                address = address,
-                onDismiss = onDismiss,
-                onOpenExplorer = onOpenExplorer,
-            )
-        is ClaimFlowUi.NeedsWeb ->
-            InlineBanner(
-                text = claim.message,
-                severity = BannerSeverity.Warning,
-                action = { FlTextButton(text = "Open web faucet", onClick = { onOpenWeb(claim.url) }) },
-            )
-        is ClaimFlowUi.Failed ->
-            InlineBanner(
-                text = claim.message,
-                severity = BannerSeverity.Error,
-                action = {
-                    Row {
-                        FlTextButton(text = "Retry", onClick = onBegin)
-                        FlTextButton(text = "Dismiss", onClick = onDismiss)
-                    }
-                },
-            )
-    }
-}
-
-/** Pre-claim review card — the claim only runs after the user confirms here. */
-@Composable
-private fun ClaimReviewCard(
-    review: ClaimFlowUi.Review,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .animateContentSize()
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                .padding(16.dp)
-                .testTag("claim_review"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+private fun WalletHeaderItem(state: WalletUiState.Content) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = "Review faucet claim",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            text = "Wallet",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
         )
-        ReviewRow(label = "Address", value = review.address, mono = true)
-        ReviewRow(label = "Expected grant", value = review.expectedGrant)
-        ReviewRow(label = "This wallet", value = review.expectedForWallet)
-        ReviewRow(label = "Cooldown", value = review.cooldownText)
-        if (!review.eligible) {
-            InlineBanner(
-                text = "The local estimate says this wallet is not eligible yet — the faucet will most likely refuse the claim.",
-                severity = BannerSeverity.Warning,
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlButton(
-                text = "Confirm claim",
-                onClick = onConfirm,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .testTag("claim_confirm"),
-            )
-            FlTextButton(text = "Cancel", onClick = onCancel)
-        }
-    }
-}
-
-@Composable
-private fun ReviewRow(
-    label: String,
-    value: String,
-    mono: Boolean = false,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style =
-                MaterialTheme.typography.bodyMedium.let { style ->
-                    if (mono) style.copy(fontFamily = MonoFamily) else style
-                },
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-/** Typed outcome card: Granted (amount + tx + explorer), Refused, Unknown, web. */
-@Composable
-private fun ClaimOutcomeCard(
-    outcome: ClaimFlowUi.Outcome,
-    address: String?,
-    onDismiss: () -> Unit,
-    onOpenExplorer: (String) -> Unit,
-) {
-    val record = outcome.record
-    val (container, content) =
-        when (record.kind) {
-            ClaimOutcomeKind.Granted ->
-                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f) to MaterialTheme.colorScheme.tertiary
-            ClaimOutcomeKind.Refused -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-            ClaimOutcomeKind.Unknown, ClaimOutcomeKind.RequiresWeb ->
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) to MaterialTheme.colorScheme.primary
-        }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .animateContentSize()
-                .background(container, RoundedCornerShape(18.dp))
-                .border(1.dp, content.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = outcome.message,
-            style = MaterialTheme.typography.titleSmall,
-            color = content,
-        )
-        if (record.kind == ClaimOutcomeKind.Granted) {
-            record.txHash?.let { hash ->
-                Text(
-                    text = "Tx: ${hash.take(10)}…${hash.takeLast(8)}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
-                    color = content,
-                )
-            }
-            if (address != null) {
-                FlTextButton(text = "View on explorer", onClick = { onOpenExplorer(address) })
-            }
-        }
-        if (record.kind == ClaimOutcomeKind.Unknown) {
+        if (state.refreshing) {
             Text(
-                text = "The app keeps the exact nonce and signature and retries the same request in the background.",
-                style = MaterialTheme.typography.bodySmall,
-                color = content.copy(alpha = 0.8f),
+                text = "Syncing…",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.width(8.dp))
         }
-        FlTextButton(text = "Dismiss", onClick = onDismiss)
+        Text(
+            text = "${state.walletCount} / ${WalletRepository.MAX_WALLETS}",
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFamily),
+            color = MaterialTheme.colorScheme.primary,
+            modifier =
+                Modifier
+                    .background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        RoundedCornerShape(8.dp),
+                    ).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
+}
+
+/** List header: count summary and the address-book export entry point. */
+@Composable
+private fun WalletListHeaderItem(
+    state: WalletUiState.Content,
+    onExport: () -> Unit,
+) {
+    SectionHeader(
+        title = "Wallets",
+        subtitle = "Tap a wallet to make it the active one",
+        trailing = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text =
+                        if (state.visibleAccounts.size == state.walletCount) {
+                            "${state.walletCount}"
+                        } else {
+                            "${state.visibleAccounts.size} of ${state.walletCount}"
+                        },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlTextButton(
+                    text = "Export address book",
+                    onClick = onExport,
+                )
+            }
+        },
+    )
+}
+
+/** Create / Import / Batch create quick actions. */
+@Composable
+private fun WalletActionButtons(nav: Nav) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlOutlinedButton(
+            text = "Create",
+            onClick = { nav.openCreateWallet() },
+            modifier = Modifier.weight(1f),
+        )
+        FlOutlinedButton(
+            text = "Import",
+            onClick = { nav.openImportWallet() },
+            modifier = Modifier.weight(1f),
+        )
+        FlOutlinedButton(
+            text = "Batch create",
+            onClick = { nav.openBatchCreate() },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Search field over wallet names and addresses. */
+@Composable
+private fun WalletSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        enabled = true,
+        label = { Text(text = "Search wallets") },
+        placeholder = { Text(text = "Name or address") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                }
+            }
+        },
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag("wallet_search"),
+    )
 }
 
 /** Active wallet header: name, address, balance, claim-state chip and quick claim. */
@@ -749,184 +596,6 @@ private fun FaucetStatusBody(faucet: FaucetStatusSnapshot) {
             )
         }
     }
-}
-
-/** One searchable wallet row with overflow menu, inline rename and delete confirm. */
-@Composable
-private fun WalletRow(
-    account: WalletAccount,
-    isActive: Boolean,
-    renaming: Boolean,
-    confirmingDelete: Boolean,
-    onSwitchActive: () -> Unit,
-    onOpenDetails: () -> Unit,
-    onRequestRename: () -> Unit,
-    onRenameSave: (String) -> Unit,
-    onRenameCancel: () -> Unit,
-    onRequestDelete: () -> Unit,
-    onDeleteConfirm: () -> Unit,
-    onDeleteCancel: () -> Unit,
-    onCopy: (String) -> Unit,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    var draft by remember(account.id) { mutableStateOf(account.name) }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .animateContentSize()
-                .background(
-                    MaterialTheme.colorScheme.surface,
-                    RoundedCornerShape(18.dp),
-                ).border(
-                    1.dp,
-                    if (isActive) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                    RoundedCornerShape(18.dp),
-                ).let { modifier ->
-                    if (isActive || renaming || confirmingDelete) {
-                        modifier
-                    } else {
-                        modifier.clickable(onClick = onSwitchActive)
-                    }
-                }.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = account.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isActive) {
-                        ActiveBadge()
-                    }
-                }
-                Text(
-                    text = Formatters.shortenAddress(account.address),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFamily),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "${Formatters.formatFlop(account.balance?.freeFlop ?: "0")} FLOP",
-                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFamily),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Wallet actions",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(text = "Rename") },
-                        onClick = {
-                            menuOpen = false
-                            onRequestRename()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(text = "View details") },
-                        onClick = {
-                            menuOpen = false
-                            onOpenDetails()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(text = "Delete") },
-                        onClick = {
-                            menuOpen = false
-                            onRequestDelete()
-                        },
-                    )
-                }
-            }
-        }
-        AnimatedVisibility(visible = renaming) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
-                    label = { Text(text = "Wallet name") },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .testTag("rename_field_${account.id}"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlButton(
-                        text = "Save",
-                        onClick = { onRenameSave(draft) },
-                        enabled = draft.isNotBlank(),
-                    )
-                    FlTextButton(text = "Cancel", onClick = onRenameCancel)
-                }
-            }
-        }
-        AnimatedVisibility(visible = confirmingDelete) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text =
-                        "Delete \"${account.name}\" from this device? On-chain funds stay on the network — " +
-                            "only the recovery phrase can restore them.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onDeleteCancel) {
-                        Text(text = "Cancel")
-                    }
-                    OutlinedButton(
-                        onClick = onDeleteConfirm,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) {
-                        Text(text = "Delete permanently")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActiveBadge() {
-    Text(
-        text = "ACTIVE",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.tertiary,
-        modifier =
-            Modifier
-                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
 }
 
 /** Shimmering placeholder list shown while the wallet store loads. */

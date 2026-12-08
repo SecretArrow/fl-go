@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 // ---------------------------------------------------------------------------
@@ -15,8 +16,8 @@ import kotlinx.coroutines.flow.Flow
 /**
  * One persisted claim attempt. `outcomeKind` stores a
  * [com.secretarrow.flgo.core.data.model.ClaimOutcomeKind] name. Unknown
- * outcomes keep their nonce + signature so [FaucetClaimDao.markOutcome] can
- * reconcile them later by repeating the SAME request (never a fresh nonce).
+ * outcomes keep their nonce + signature so reconciliation can repeat the SAME
+ * request later (never a fresh nonce); updates go through [FaucetClaimDao.update].
  */
 @Entity(
     tableName = "faucet_claim",
@@ -70,29 +71,9 @@ interface FaucetClaimDao {
     @Query("UPDATE faucet_claim SET reconciled = 1 WHERE id = :id")
     suspend fun markReconciled(id: Long)
 
-    @Query(
-        "UPDATE faucet_claim SET outcomeKind = :outcomeKind, amountFlop = :amountFlop, txHash = :txHash, " +
-            "transferStatus = :transferStatus, reason = :reason, action = :action, message = :message, " +
-            "retryAfterSeconds = :retryAfterSeconds, nextEligibleAtEpochMs = :nextEligibleAtEpochMs, " +
-            "nextFreeAtEpochMs = :nextFreeAtEpochMs, rewardGuidance = :rewardGuidance, " +
-            "inferenceSpendUrl = :inferenceSpendUrl, reconciled = :reconciled WHERE id = :id",
-    )
-    suspend fun markOutcome(
-        id: Long,
-        outcomeKind: String,
-        amountFlop: Long?,
-        txHash: String?,
-        transferStatus: String?,
-        reason: String?,
-        action: String?,
-        message: String?,
-        retryAfterSeconds: Long?,
-        nextEligibleAtEpochMs: Long?,
-        nextFreeAtEpochMs: Long?,
-        rewardGuidance: String?,
-        inferenceSpendUrl: String?,
-        reconciled: Boolean,
-    )
+    /** Whole-row update by primary key; reconciliation writes outcomes via `copy(...)`. */
+    @Update
+    suspend fun update(claim: FaucetClaimEntity)
 
     @Query("SELECT COUNT(*) FROM faucet_claim WHERE accountId = :accountId")
     suspend fun countForAccount(accountId: String): Int

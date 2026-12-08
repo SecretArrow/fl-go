@@ -133,9 +133,13 @@ internal object Sr25519Sign {
         // Signature::from_bytes rejects signatures without the schnorrkel marker.
         if (sBytes[31].toInt() and 0x80 == 0) return false
         sBytes[31] = (sBytes[31].toInt() and 0x7F).toByte()
-        val s = checkScalar(sBytes) ?: return false
-        val a = ristrettoDecode(publicKey) ?: return false
-        val bigR = ristrettoDecode(rBytes) ?: return false
+        // Same-outcome null checks, kept in the original lazy order: the scalar
+        // check first, then the public-key point, then the nonce point — each
+        // runs only when the previous one held.
+        val s = checkScalar(sBytes)
+        val a = s?.let { ristrettoDecode(publicKey) }
+        val bigR = a?.let { ristrettoDecode(rBytes) }
+        if (s == null || a == null || bigR == null) return false
         val transcript = signingTranscript(context, message)
         transcript.appendMessage(LABEL_PROTO_NAME, PROTO_NAME)
         transcript.appendMessage(LABEL_PK, publicKey)
@@ -211,16 +215,20 @@ internal object Sr25519Sign {
                 .subtract(u2Sqr)
                 .mod(Edwards25519.P)
         val (ok, i) = sqrtRatioI(one, v.multiply(u2Sqr).mod(Edwards25519.P))
-        if (!ok) return null
+        // The arithmetic below is pure, so it is safe to compute even when [ok]
+        // is false; the `when` still yields null in exactly the original cases.
         val dx = i.multiply(u2).mod(Edwards25519.P)
         val dy = i.multiply(dx).multiply(v).mod(Edwards25519.P)
         var x = s.shiftLeft(1).multiply(dx).mod(Edwards25519.P)
         if (x.testBit(0)) x = Edwards25519.P.subtract(x)
         val y = u1.multiply(dy).mod(Edwards25519.P)
-        if (y.signum() == 0) return null
         val t = x.multiply(y).mod(Edwards25519.P)
-        if (t.testBit(0)) return null
-        return Edwards25519.Point(x, y, one, t)
+        return when {
+            !ok -> null
+            y.signum() == 0 -> null
+            t.testBit(0) -> null
+            else -> Edwards25519.Point(x, y, one, t)
+        }
     }
 
     /** The curve constant d = -121665/121666 mod p (private in [Edwards25519]; recomputed). */

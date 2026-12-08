@@ -76,14 +76,19 @@ feature files listed below.
    reconcile by repeating the SAME address+nonce+signature, never a new nonce.
 8. Limits (GET /limits, GET /health): per-wallet 10 FLOP rolling 24h cap,
    24h cooldown; first claim 1 FLOP; refill 10 FLOP once the previous grant
-   paid ≥ `minimumRefillSpendFlop` (0.5 FLOP) for inference; per-IP 3 grants/day,
-   per-IP-range 20/day. Chat-starter pool is Turnstile-gated → web fallback only.
+   paid ≥ `minimumRefillSpendFlop` (0.5 FLOP) for inference (`rolloverRequiresSpend`);
+   per-IP 3 GRANTED grants/day (refused attempts never consume the budget),
+   per-IP-range 20/day. The shared `dailyCap` and each agent pool report a
+   rolling-24h `nextFreeAt` window when drained. Chat-starter pool is
+   Turnstile-gated → web fallback only. The local eligibility engine mirrors
+   all of these rules (v1.2.0) so predictable refusals are never POSTed.
 9. `FaucetRepository.claim(accountId, autoTriggered)` orchestrates: chain check →
    local cooldown/eligibility check → sign (via `FlCoreBridge.sr25519SignMessage`) →
    POST → persist `ClaimRecord` → update wallet `claimState` → schedule follow-up
    (retry at Retry-After/nextEligibleAt via `FaucetRetryScheduler`).
 10. Auto-claim (opt-in per notification prefs) respects quiet hours, per-IP caps
-    (never more than `ipGrantsPerDay` attempts per rolling day, default track ≤3),
+    (never more than `ipGrantsPerDay` GRANTED grants per rolling day — refused
+    attempts do not consume the server budget; tracked as a local estimate),
     and never bypasses captcha-gated pools.
 
 ### sr25519 signing (module A) — polkadot.js-compatible
@@ -198,7 +203,7 @@ feature files listed below.
   universal → apksigner verify → SHA256SUMS → GitHub Release).
 - Secrets: FL_KEYSIGN_ZIP_PASSWORD, FL_STORE_PASSWORD, FL_KEY_ALIAS,
   FL_KEY_PASSWORD (already set in the repo).
-- Version: v1.1.0 is the first feature release of FL GO.
+- Versions: v1.1.0 was the first feature release; v1.2.0 adds the faucet success-rate engine.
 
 ## Integration checklist (integrator)
 

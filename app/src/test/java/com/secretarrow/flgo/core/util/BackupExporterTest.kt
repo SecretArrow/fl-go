@@ -97,7 +97,7 @@ class BackupExporterTest {
             // Every stored wallet was revealed exactly once, in account order.
             assertEquals(listOf("a1", "a2"), repo.revealMnemonicCalls)
 
-            val result = BackupExporter.`import`(payload, "correct horse battery")
+            val result = BackupExporter.importBackup(payload, "correct horse battery")
             assertNull(result.error)
             assertEquals(0, result.skippedDuplicates)
             assertEquals(listOf("Alpha", "Beta"), result.imported.map { it.name })
@@ -128,7 +128,7 @@ class BackupExporterTest {
             repo.seeds["a1"] = TEST_MNEMONIC_12
             val payload = BackupExporter.export(repo, "right")
 
-            val result = BackupExporter.`import`(payload, "wrong")
+            val result = BackupExporter.importBackup(payload, "wrong")
 
             assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.error)
             assertTrue(result.imported.isEmpty())
@@ -147,7 +147,7 @@ class BackupExporterTest {
                     bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0x5A).toByte()
                 }
 
-            val result = BackupExporter.`import`(tampered, "right")
+            val result = BackupExporter.importBackup(tampered, "right")
 
             assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.error)
             assertTrue(result.imported.isEmpty())
@@ -157,12 +157,12 @@ class BackupExporterTest {
     fun `v2 foreign or truncated payloads are rejected with typed errors`() {
         val v1Body = BackupExporter.encrypt(TEST_MNEMONIC_12, "pw".toCharArray())
 
-        assertEquals(BackupExporter.ERROR_TRUNCATED, BackupExporter.`import`(ByteArray(0), "pw").error)
-        assertEquals(BackupExporter.ERROR_TRUNCATED, BackupExporter.`import`(ByteArray(10), "pw").error)
-        assertEquals(BackupExporter.ERROR_NOT_A_BACKUP, BackupExporter.`import`(v1Body.toByteArray(), "pw").error)
+        assertEquals(BackupExporter.ERROR_TRUNCATED, BackupExporter.importBackup(ByteArray(0), "pw").error)
+        assertEquals(BackupExporter.ERROR_TRUNCATED, BackupExporter.importBackup(ByteArray(10), "pw").error)
+        assertEquals(BackupExporter.ERROR_NOT_A_BACKUP, BackupExporter.importBackup(v1Body.toByteArray(), "pw").error)
         assertEquals(
             BackupExporter.ERROR_NOT_A_BACKUP,
-            BackupExporter.`import`("this is definitely not a FL GO backup file".toByteArray(), "pw").error,
+            BackupExporter.importBackup("this is definitely not a FL GO backup file".toByteArray(), "pw").error,
         )
     }
 
@@ -181,7 +181,7 @@ class BackupExporterTest {
             repo.seeds["a3"] = TEST_MNEMONIC_12
             val payload = BackupExporter.export(repo, "pw")
 
-            val result = BackupExporter.`import`(payload, "pw")
+            val result = BackupExporter.importBackup(payload, "pw")
 
             assertNull(result.error)
             assertEquals(1, result.skippedDuplicates)
@@ -201,7 +201,7 @@ class BackupExporterTest {
             repo.seeds["a2"] = ALTERNATE_MNEMONIC
             val payload = BackupExporter.export(repo, "pw")
 
-            val result = BackupExporter.`import`(payload, "pw", knownAddresses = setOf("5Galpha"))
+            val result = BackupExporter.importBackup(payload, "pw", knownAddresses = setOf("5Galpha"))
 
             assertNull(result.error)
             assertEquals(1, result.skippedDuplicates)
@@ -213,7 +213,7 @@ class BackupExporterTest {
         runTest {
             val payload = BackupExporter.export(FakeWalletRepository(), "pw")
 
-            val result = BackupExporter.`import`(payload, "pw")
+            val result = BackupExporter.importBackup(payload, "pw")
 
             assertNull(result.error)
             assertTrue(result.imported.isEmpty())
@@ -223,11 +223,11 @@ class BackupExporterTest {
     @Test
     fun `v2 import checks the version field`() {
         val v3 = craftV2Payload("""{"version":3,"createdAt":0,"wallets":[]}""", "pw")
-        assertEquals(BackupExporter.ERROR_UNSUPPORTED_VERSION, BackupExporter.`import`(v3, "pw").error)
+        assertEquals(BackupExporter.ERROR_UNSUPPORTED_VERSION, BackupExporter.importBackup(v3, "pw").error)
 
         // The same body with version 2 decodes fine (an empty, valid backup).
         val v2 = craftV2Payload("""{"version":2,"createdAt":0,"wallets":[]}""", "pw")
-        val result = BackupExporter.`import`(v2, "pw")
+        val result = BackupExporter.importBackup(v2, "pw")
         assertNull(result.error)
         assertTrue(result.imported.isEmpty())
     }
@@ -235,7 +235,7 @@ class BackupExporterTest {
     @Test
     fun `v2 import rejects malformed backup contents`() {
         val missingWallets = craftV2Payload("""{"version":2,"createdAt":0}""", "pw")
-        assertEquals(BackupExporter.ERROR_MALFORMED, BackupExporter.`import`(missingWallets, "pw").error)
+        assertEquals(BackupExporter.ERROR_MALFORMED, BackupExporter.importBackup(missingWallets, "pw").error)
 
         val blankAddress =
             craftV2Payload(
@@ -244,7 +244,7 @@ class BackupExporterTest {
                     "\"mnemonicWordCount\":12,\"mnemonic\":\"$TEST_MNEMONIC_12\"}]}",
                 "pw",
             )
-        assertEquals(BackupExporter.ERROR_MALFORMED, BackupExporter.`import`(blankAddress, "pw").error)
+        assertEquals(BackupExporter.ERROR_MALFORMED, BackupExporter.importBackup(blankAddress, "pw").error)
 
         val wrongWordCount =
             craftV2Payload(
@@ -253,7 +253,7 @@ class BackupExporterTest {
                     "\"mnemonicWordCount\":24,\"mnemonic\":\"$TEST_MNEMONIC_12\"}]}",
                 "pw",
             )
-        assertEquals(BackupExporter.ERROR_MALFORMED, BackupExporter.`import`(wrongWordCount, "pw").error)
+        assertEquals(BackupExporter.ERROR_MALFORMED, BackupExporter.importBackup(wrongWordCount, "pw").error)
     }
 }
 
