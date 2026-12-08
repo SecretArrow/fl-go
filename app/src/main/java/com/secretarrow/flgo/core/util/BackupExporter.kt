@@ -372,7 +372,6 @@ object BackupExporter {
      */
     suspend fun copyEncryptedBackup(
         context: Context,
-        accountName: String,
         phrase: String,
         passphrase: CharArray,
     ): Boolean =

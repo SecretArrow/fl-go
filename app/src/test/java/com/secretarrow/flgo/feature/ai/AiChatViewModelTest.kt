@@ -361,7 +361,7 @@ private class FlakyConfigAiRepository(
         flow {
             if (failuresBeforeSuccess > 0) {
                 failuresBeforeSuccess--
-                throw IllegalStateException("Stored AI API key could not be decrypted. Re-enter it in Settings.")
+                error("Stored AI API key could not be decrypted. Re-enter it in Settings.")
             }
             emitAll(inner.activeConfig)
         }

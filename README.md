@@ -5,7 +5,8 @@ Jetpack Compose app (package `com.secretarrow.flgo`, single `:app` module, Hilt,
 Room, DataStore, WorkManager, Navigation 3, Material 3, OkHttp) for honest
 testnet participation — multi-wallet management, signed faucet claims, campaign
 tracking and AI-assisted research. v1.1.0 was the first feature release of FL GO;
-v1.2.0 sharpens the faucet success rate (see below).
+v1.2.0 sharpened the faucet success rate; v1.3.0 makes every flow native and
+in-app and fixes the audited reliability bugs listed below.
 
 The FLOP public testnet has been live since 24 November 2026 and is currently
 **officially unscored**: activity today earns no vouchers. Voucher earning starts
@@ -67,6 +68,54 @@ the anti-sybil rules.
 - **Encrypted backup** — explicit, passphrase-protected multi-wallet export
   (passphrase → PBKDF2 → AES-GCM over JSON with encrypted seeds) with
   validated import.
+
+## What's new in v1.3.0
+
+**Native, in-app by policy.** Every URL (official links, docs, explorer, the
+web-faucet fallback, announcement sources) now opens in a new in-app browser
+screen — progress, page title, history-aware back, copy-link, inline error
+state with retry. The app never launches an external browser or shares to
+other apps: the encrypted per-wallet backup and the address book are copied
+to the clipboard (ciphertext only) with inline success/error banners.
+
+**Faucet reliability.** Refill eligibility is recomputed live from the current
+balance instead of a stale stored flag (refills no longer dead-lock after the
+first grant); only Granted outcomes arm the per-wallet 24 h cooldown;
+fractional `/limits` amounts (`"53924578.75"`) no longer parse to zero and
+falsely read as an exhausted budget; a missing `dailyCap` block is unknown,
+not exhausted; `"error": null` is not a refusal; RFC-1123 HTTP-dates are
+accepted in `Retry-After`; the server-advertised `claimPath` is honored;
+status snapshots refresh after 15 minutes; reconciliation is serialized under
+one mutex; non-JSON block pages classify as retryable Unknown, never as a
+24 h lockout; local refusals always book a follow-up ready-check so the
+auto-claim loop cannot die silently.
+
+**Wallet robustness.** Import no longer loops back-navigation; heavy crypto
+(BIP-39/sr25519/Keystore) runs on the IO dispatcher; the claim review pins
+the reviewed wallet and aborts if the active wallet changed; the single-create
+path honors the 1000-wallet cap; deletes are transactional and remove claim
+history; the Keystore master key is race-guarded.
+
+**AI resilience.** Reasoning models (blank `content`, text in
+`reasoning_content`) produce real answers or a clear typed error instead of
+empty bubbles; tool calls without ids are synthesized; chat requests use a
+dedicated 300 s client and are never auto-retried (no double token spend);
+the conversation transcript is budget-capped; sends are serialized with a
+Stop control; the provider config collector survives transient decryption
+failures.
+
+**Background & permissions.** The daily-reminder time and reminder-frequency
+settings actually (re)schedule the WorkManager jobs; one-shot faucet checks
+require connectivity and retry offline; transport failures no longer post
+misleading "claim failed" notifications; announcements skipped during quiet
+hours are parked and delivered later; the known-announcement set is uncapped
+(no re-alert loop); the corrupted-DataStore path degrades instead of
+crashing; POST_NOTIFICATIONS is requested on first run.
+
+**UI polish.** Status-bar/nav-bar icon contrast follows the in-app theme;
+light mode gets readable CTA gradient and warning colors; the Home retry
+always recovers from a failed pull; airdrop refresh and task-write failures
+surface inline banners.
 
 ## Architecture
 

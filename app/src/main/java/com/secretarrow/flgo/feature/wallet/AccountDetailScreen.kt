@@ -226,7 +226,7 @@ private fun AccountDetailContent(
         BackupExportCard(
             onRequestBackup = { passphrase ->
                 viewModel.exportBackup(passphrase) { phrase, pw ->
-                    BackupExporter.copyEncryptedBackup(context, account.name, phrase, pw)
+                    BackupExporter.copyEncryptedBackup(context, phrase, pw)
                 }
             },
         )

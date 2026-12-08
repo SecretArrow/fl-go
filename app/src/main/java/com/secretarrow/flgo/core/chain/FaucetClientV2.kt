@@ -141,7 +141,6 @@ class FaucetClientV2(
         // exposed it at the root — prefer the nested block, keep the fallback.
         val perClient = faucet.obj("perClient") ?: v.obj("perClient") ?: JsonObject(emptyMap())
         val claimService = v.obj("claimService") ?: JsonObject(emptyMap())
-        val ipPerDay = perClient.longOrNull("ipGrantsPerDay")?.toInt() ?: 0
         return FaucetStatusSnapshot(
             status = faucet.str("status") ?: "unknown",
             funded = faucet.boolOrNull("funded") ?: false,
@@ -161,12 +160,7 @@ class FaucetClientV2(
             ordinaryStarterPool = pools.parsePool("ordinaryStarter"),
             refillPool = pools.parsePool("refill"),
             chatStarterPool = pools.parsePool("chatStarter"),
-            perClient =
-                FaucetPerClientSnapshot(
-                    ipGrantsPerDay = ipPerDay,
-                    ipRangeGrantsPerDay = perClient.longOrNull("ipRangeGrantsPerDay")?.toInt() ?: 0,
-                    ipCooldownSeconds = perClient.longOrNull("ipCooldownSeconds") ?: 0,
-                ).takeIf { it.ipGrantsPerDay > 0 },
+            perClient = parsePerClient(perClient),
             asOfEpochMs = System.currentTimeMillis(),
             dailyCapNextFreeAtEpochMs = isoToEpochMs(daily.str("nextFreeAt")),
             rolloverRequiresSpend = agent.boolOrNull("rolloverRequiresSpend"),
@@ -175,6 +169,14 @@ class FaucetClientV2(
             indexerReady = claimService.boolOrNull("indexerReady"),
         )
     }
+
+    /** Builds the per-client (per-IP) block, or null when the server hides it. */
+    private fun parsePerClient(perClient: JsonObject): FaucetPerClientSnapshot? =
+        FaucetPerClientSnapshot(
+            ipGrantsPerDay = perClient.longOrNull("ipGrantsPerDay")?.toInt() ?: 0,
+            ipRangeGrantsPerDay = perClient.longOrNull("ipRangeGrantsPerDay")?.toInt() ?: 0,
+            ipCooldownSeconds = perClient.longOrNull("ipCooldownSeconds") ?: 0,
+        ).takeIf { it.ipGrantsPerDay > 0 }
 
     // ------------------------------------------------------------------
     // Classification (SDK-definitive refusals, retry-first otherwise)
