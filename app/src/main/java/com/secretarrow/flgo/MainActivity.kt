@@ -28,13 +28,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -58,7 +55,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen().setKeepOnScreenCondition { !themeViewModel.themeLoaded.value }
+        installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         deepLinkState.value = intent?.toDeepLinkRoute()
@@ -115,9 +112,10 @@ private fun Intent.toDeepLinkRoute(): String? = data?.host
 
 /**
  * Tiny settings collector for the activity theme: dark-first brand, light
- * scheme, system default. Fails closed to [ThemeMode.System]. Exposes
- * [themeLoaded] so the splash screen holds until the persisted theme has been
- * read (no first-frame theme flash).
+ * scheme, system default. Fails closed to [ThemeMode.System]. The first frame
+ * may briefly show the system default before the persisted mode lands — the
+ * splash keep-on trick to mask that was tried and reverted: the held splash
+ * blocked the first frame on cold emulator starts.
  */
 @HiltViewModel
 class MainActivityViewModel
@@ -125,14 +123,9 @@ class MainActivityViewModel
     constructor(
         settingsRepo: SettingsRepository,
     ) : ViewModel() {
-        private val loaded = MutableStateFlow(false)
-
-        val themeLoaded: StateFlow<Boolean> = loaded.asStateFlow()
-
         val themeMode: StateFlow<ThemeMode> =
             settingsRepo.settings
                 .map { it.themeMode }
                 .catch { emit(ThemeMode.System) }
-                .onEach { loaded.value = true }
                 .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.System)
     }
