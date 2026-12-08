@@ -171,5 +171,7 @@ data class HttpResponse(
         get() = code in 200..299
 
     /** Case-insensitive header lookup, e.g. `response.header("Retry-After")`. */
-    fun header(name: String): String? = headers[name.lowercase()]
+    fun header(name: String): String? =
+        headers[name.lowercase()]
+            ?: headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 }

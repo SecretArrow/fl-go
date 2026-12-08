@@ -26,6 +26,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -237,13 +238,18 @@ class HomeViewModelTest {
             walletRepo.failAccounts = true
             val vm = vm()
 
+            // One persistent subscriber keeps the WhileSubscribed sharing alive
+            // across the whole flow, so retry restarts are observable here.
+            val seen = mutableListOf<HomeUiState>()
+            val collector = launch { vm.uiState.collect { seen += it } }
             advanceUntilIdle()
 
             // The pull dies on the wallet stream itself — the one statement that
             // sits outside the per-call runCatching guards — so the dashboard
             // lands on the Error state.
-            val error = vm.uiState.first { it is HomeUiState.Error } as HomeUiState.Error
-            assertTrue(error.message.contains("datastore broken"))
+            val error = seen.lastOrNull()
+            assertTrue("expected Error, got $error", error is HomeUiState.Error)
+            assertTrue((error as HomeUiState.Error).message.contains("datastore broken"))
 
             // Retry (a guarded refresh) must run again, not no-op: the pull
             // re-executes ...
@@ -253,9 +259,12 @@ class HomeViewModelTest {
             assertEquals(1, faucetRepo.refreshStatusCalls.size)
 
             // ... and the dashboard settles back as Content, spinner off.
-            val state = settledContent(vm)
-            assertFalse(state.refreshing)
-            assertFalse(state.offline)
+            collector.cancel()
+            val state = seen.lastOrNull()
+            assertTrue("expected Content after retry, got $state", state is HomeUiState.Content)
+            val content = state as HomeUiState.Content
+            assertFalse(content.refreshing)
+            assertFalse(content.offline)
         }
 
     @Test

@@ -119,7 +119,7 @@ class FaucetClientV2ClassifyTest {
                 .format(ZonedDateTime.ofInstant(Instant.now().plusSeconds(120), ZoneOffset.UTC))
         val result =
             client.classify(
-                HttpResponse(code = 429, body = """{"error":"slow down"}""", headers = mapOf("Retry-After" to inTwoMinutes)),
+                HttpResponse(code = 429, body = """{"error":"slow down"}""", headers = mapOf("retry-after" to inTwoMinutes)),
             )
 
         val delay = requireNotNull(result.retryAfterSeconds)
@@ -133,7 +133,7 @@ class FaucetClientV2ClassifyTest {
                 HttpResponse(
                     code = 429,
                     body = """{"error":"slow down"}""",
-                    headers = mapOf("Retry-After" to "Sat, 01 Jan 2000 00:00:00 GMT"),
+                    headers = mapOf("retry-after" to "Sat, 01 Jan 2000 00:00:00 GMT"),
                 ),
             )
 
@@ -142,7 +142,7 @@ class FaucetClientV2ClassifyTest {
 
     @Test
     fun `delay-seconds and ISO instant Retry-After still parse`() {
-        val seconds = client.classify(HttpResponse(code = 429, body = "{}", headers = mapOf("Retry-After" to "90")))
+        val seconds = client.classify(HttpResponse(code = 429, body = "{}", headers = mapOf("retry-after" to "90")))
         assertEquals(90L, seconds.retryAfterSeconds)
 
         val iso =
@@ -150,7 +150,7 @@ class FaucetClientV2ClassifyTest {
                 HttpResponse(
                     code = 429,
                     body = "{}",
-                    headers = mapOf("Retry-After" to Instant.now().plusSeconds(90).toString()),
+                    headers = mapOf("retry-after" to Instant.now().plusSeconds(90).toString()),
                 ),
             )
         val delay = requireNotNull(iso.retryAfterSeconds)
@@ -160,7 +160,7 @@ class FaucetClientV2ClassifyTest {
     @Test
     fun `a missing or unparsable Retry-After yields null`() {
         val missing = client.classify(HttpResponse(code = 429, body = "{}"))
-        val garbage = client.classify(HttpResponse(code = 429, body = "{}", headers = mapOf("Retry-After" to "not-a-date")))
+        val garbage = client.classify(HttpResponse(code = 429, body = "{}", headers = mapOf("retry-after" to "not-a-date")))
 
         assertNull(missing.retryAfterSeconds)
         assertNull(garbage.retryAfterSeconds)

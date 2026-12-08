@@ -89,9 +89,10 @@ class FaucetClientV2(
                 put("signature", signatureHex)
                 chatStarterToken?.let { put("chatStarterToken", it) }
             }
-        val path = claimPath?.takeIf { it.startsWith("/") } ?: AGENT_CLAIM_PATH
+        val route = (claimPath?.takeIf { it.startsWith("/") } ?: AGENT_CLAIM_PATH)
+        val base = faucetUrl.trimEnd('/')
         return try {
-            val response = http.postJson("$faucetUrl$path", Json.encodeToString(JsonObject.serializer(), body))
+            val response = http.postJson("$base/${route.trimStart('/')}", Json.encodeToString(JsonObject.serializer(), body))
             classify(response)
         } catch (e: java.io.IOException) {
             // No HTTP metadata: ambiguous — the request may have been applied.

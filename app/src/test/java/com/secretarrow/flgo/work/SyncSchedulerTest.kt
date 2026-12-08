@@ -144,6 +144,19 @@ class SyncSchedulerTest {
     fun `scheduleAll enqueues every unique job and the prefs pass`() {
         SyncScheduler.scheduleAll(context)
 
+        // Enqueue post-processing can lag one executor loop on Robolectric;
+        // give each unique name a bounded moment to land before asserting.
+        listOf(
+            BalanceSyncWorker.UNIQUE_NAME,
+            StatsSyncWorker.UNIQUE_NAME,
+            OpportunityWorker.UNIQUE_NAME,
+            AnnouncementWorker.UNIQUE_NAME,
+            ClaimReconcileWorker.UNIQUE_NAME,
+            FaucetCooldownWorker.UNIQUE_NAME,
+            DailyReminderWorker.UNIQUE_NAME,
+            WorkPrefsWorker.UNIQUE_NAME,
+        ).forEach { awaitEnqueued(it) }
+
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(BalanceSyncWorker.UNIQUE_NAME))
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(StatsSyncWorker.UNIQUE_NAME))
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(OpportunityWorker.UNIQUE_NAME))
@@ -152,6 +165,14 @@ class SyncSchedulerTest {
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(FaucetCooldownWorker.UNIQUE_NAME))
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(DailyReminderWorker.UNIQUE_NAME))
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(WorkPrefsWorker.UNIQUE_NAME))
+    }
+
+    /** Waits briefly (bounded) for the unique work to become active. */
+    private fun awaitEnqueued(uniqueName: String) {
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline && activeStatesFor(uniqueName).isEmpty()) {
+            Thread.sleep(10)
+        }
     }
 
     // ------------------------------------------------------------------

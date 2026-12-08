@@ -15,6 +15,7 @@ import com.secretarrow.flgo.testing.testClaimEligibility
 import com.secretarrow.flgo.testing.testClaimRecord
 import com.secretarrow.flgo.testing.testFaucetStatusSnapshot
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -129,10 +130,14 @@ class WalletViewModelTest {
             faucetRepo.eligibilityResult = testClaimEligibility(eligible = true, expectedKind = "starter")
             val vm = WalletViewModel(walletRepo, faucetRepo, settingsRepo)
 
+            // One persistent subscriber keeps the WhileSubscribed sharing alive
+            // across the whole flow, so every live.update reaches uiState.
+            val seen = mutableListOf<WalletUiState>()
+            val collector = launch { vm.uiState.collect { seen += it } }
             advanceUntilIdle()
             vm.beginClaim()
             advanceUntilIdle()
-            assertTrue(settledContent(vm).claim is ClaimFlowUi.Review)
+            assertTrue(seen.lastOrNull()?.let { it is WalletUiState.Content && it.claim is ClaimFlowUi.Review } == true)
 
             // Wallet rows stay tappable while the review card is open: the
             // user switches the active wallet, then confirms the stale review.
@@ -146,9 +151,10 @@ class WalletViewModelTest {
 
             vm.confirmClaim()
             advanceUntilIdle()
+            collector.cancel()
 
-            val claim = settledContent(vm).claim
-            assertTrue(claim is ClaimFlowUi.Failed)
+            val claim = (seen.lastOrNull() as? WalletUiState.Content)?.claim
+            assertTrue("expected Failed, got $claim", claim is ClaimFlowUi.Failed)
             assertEquals("The active wallet changed — review the claim again.", (claim as ClaimFlowUi.Failed).message)
             assertTrue(faucetRepo.claimCalls.isEmpty())
         }
