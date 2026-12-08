@@ -909,6 +909,10 @@ class RecordingNav : com.secretarrow.flgo.nav.Nav {
     override fun openExternal(url: String) {
         openedExternalUrls += url
     }
+
+    override fun popSelf() {
+        opened += "pop"
+    }
 }
 
 // ---------------------------------------------------------------------------

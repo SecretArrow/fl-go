@@ -75,7 +75,7 @@ class FaucetClientV2ClassifyTest {
             )
 
         assertEquals(ClaimOutcomeKind.Unknown, result.kind)
-        assertTrue(result.message.contains("blocked"))
+        assertTrue(result.message.orEmpty().contains("blocked"))
     }
 
     @Test

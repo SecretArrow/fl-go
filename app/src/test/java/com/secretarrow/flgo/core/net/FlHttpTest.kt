@@ -3,7 +3,7 @@ package com.secretarrow.flgo.core.net
 import java.io.IOException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import mockwebserver3.SocketPolicy
+import mockwebserver3.SocketEffect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -29,7 +29,7 @@ class FlHttpTest {
     fun `postJson retries the transport failure once by default`() {
         val server = MockWebServer()
         server.start()
-        server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
+        server.enqueue(MockResponse.Builder().socketEffect(SocketEffect.CloseSocket).build())
         server.enqueue(
             MockResponse
                 .Builder()
@@ -50,7 +50,7 @@ class FlHttpTest {
     fun `postJson without the transport retry sends the request exactly once`() {
         val server = MockWebServer()
         server.start()
-        server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
+        server.enqueue(MockResponse.Builder().socketEffect(SocketEffect.CloseSocket).build())
         server.enqueue(
             MockResponse
                 .Builder()

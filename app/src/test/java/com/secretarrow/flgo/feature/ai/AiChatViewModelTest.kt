@@ -5,6 +5,7 @@ import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiRole
 import com.secretarrow.flgo.core.data.model.ChatSession
 import com.secretarrow.flgo.core.data.model.TaskState
+import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.testing.FakeAiRepository
 import com.secretarrow.flgo.testing.FakeAirdropRepository
 import com.secretarrow.flgo.testing.FakeFlCoreBridge

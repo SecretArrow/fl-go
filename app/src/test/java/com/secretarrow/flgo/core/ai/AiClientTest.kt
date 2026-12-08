@@ -8,7 +8,7 @@ import com.secretarrow.flgo.core.net.FlHttp
 import java.io.IOException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import mockwebserver3.SocketPolicy
+import mockwebserver3.SocketEffect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -194,7 +194,7 @@ class AiClientTest {
     fun `chat POSTs are not retried on transport failures`() {
         val server = MockWebServer()
         server.start()
-        server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
+        server.enqueue(MockResponse.Builder().socketEffect(SocketEffect.CloseSocket).build())
         server.enqueue(
             MockResponse
                 .Builder()
@@ -218,7 +218,7 @@ class AiClientTest {
     fun `models GET keeps the transport retry`() {
         val server = MockWebServer()
         server.start()
-        server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
+        server.enqueue(MockResponse.Builder().socketEffect(SocketEffect.CloseSocket).build())
         server.enqueue(
             MockResponse
                 .Builder()
