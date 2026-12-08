@@ -137,6 +137,19 @@ private fun AccountDetailContent(
         if (error != null) {
             InlineBanner(text = error, severity = BannerSeverity.Error)
         }
+        state.backupCopied?.let { copied ->
+            InlineBanner(
+                text =
+                    if (copied) {
+                        "Encrypted backup copied to the clipboard — paste it somewhere safe. " +
+                            "It stays unreadable without your passphrase."
+                    } else {
+                        "Could not copy the encrypted backup — please try again."
+                    },
+                severity = if (copied) BannerSeverity.Success else BannerSeverity.Error,
+                action = { FlTextButton(text = "Dismiss", onClick = viewModel::clearBackupResult) },
+            )
+        }
 
         // Identity + QR
         IdentityCard(
@@ -209,11 +222,11 @@ private fun AccountDetailContent(
             },
         )
 
-        // Encrypted backup export (share sheet)
+        // Encrypted backup export (clipboard, fully in-app)
         BackupExportCard(
             onRequestBackup = { passphrase ->
                 viewModel.exportBackup(passphrase) { phrase, pw ->
-                    BackupExporter.shareEncryptedBackup(context, account.name, phrase, pw)
+                    BackupExporter.copyEncryptedBackup(context, account.name, phrase, pw)
                 }
             },
         )
@@ -556,8 +569,9 @@ private fun PublicKeyRow(
 
 /**
  * Encrypted backup export: the user types a passphrase, the app seals the
- * recovery phrase with AES-256-GCM (key derived via PBKDF2) and hands the
- * file to the system share sheet. The passphrase never leaves the device.
+ * recovery phrase with AES-256-GCM (key derived via PBKDF2) and copies the
+ * ciphertext to the clipboard — no share sheet, no external apps. The
+ * passphrase never leaves the device.
  */
 @Composable
 private fun BackupExportCard(onRequestBackup: (CharArray) -> Unit) {
@@ -577,8 +591,10 @@ private fun BackupExportCard(onRequestBackup: (CharArray) -> Unit) {
         Text(
             text =
                 "Exports the recovery phrase encrypted with your passphrase (AES-256-GCM, " +
-                    "PBKDF2 210k iterations). A leaked backup file alone reveals nothing without the passphrase. " +
-                    "The FLOP team can never recover a lost passphrase.",
+                    "PBKDF2 210k iterations) and copies the ciphertext to the clipboard — no " +
+                    "share sheet, nothing leaves the app. A leaked clipboard value alone " +
+                    "reveals nothing without the passphrase. The FLOP team can never recover " +
+                    "a lost passphrase.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

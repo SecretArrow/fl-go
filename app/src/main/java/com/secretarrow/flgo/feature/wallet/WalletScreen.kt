@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,11 +69,13 @@ import com.secretarrow.flgo.core.designsystem.LocalFlExtraColors
 import com.secretarrow.flgo.core.designsystem.MonoFamily
 import com.secretarrow.flgo.core.designsystem.SectionHeader
 import com.secretarrow.flgo.core.designsystem.StatCard
-import com.secretarrow.flgo.core.util.BackupExporter
 import com.secretarrow.flgo.core.util.Formatters
 import com.secretarrow.flgo.core.util.copyToClipboard
 import com.secretarrow.flgo.nav.Nav
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -102,9 +105,11 @@ private fun WalletContent(
     val context = LocalContext.current
     val nowMs by rememberNowEpochMs()
     var copied by remember { mutableStateOf(false) }
+    var bookExported by remember { mutableStateOf<Boolean?>(null) }
     var faucetExpanded by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(copied) {
         if (copied) {
             delay(2_000)
@@ -123,6 +128,21 @@ private fun WalletContent(
         if (copied) {
             item(key = "copied-banner", contentType = "banner") {
                 InlineBanner(text = "Address copied to clipboard.", severity = BannerSeverity.Success)
+            }
+        }
+        bookExported?.let { ok ->
+            item(key = "book-banner", contentType = "banner") {
+                InlineBanner(
+                    text =
+                        if (ok) {
+                            "Address book copied to the clipboard as JSON — addresses and names " +
+                                "only, never secrets."
+                        } else {
+                            "Could not copy the address book — please try again."
+                        },
+                    severity = if (ok) BannerSeverity.Success else BannerSeverity.Error,
+                    action = { FlTextButton(text = "Dismiss", onClick = { bookExported = null }) },
+                )
             }
         }
         item(key = "header", contentType = "header") { WalletHeaderItem(state = state) }
@@ -207,7 +227,15 @@ private fun WalletContent(
             }
         } else {
             item(key = "accounts-header", contentType = "header") {
-                WalletListHeaderItem(state = state, onExport = { shareAddressBook(context, state.accounts) })
+                WalletListHeaderItem(
+                    state = state,
+                    onExport = {
+                        // Fully in-app: serialize on IO, copy to the clipboard, report inline.
+                        scope.launch {
+                            bookExported = copyAddressBook(context, state.accounts)
+                        }
+                    },
+                )
             }
             if (state.visibleAccounts.isEmpty()) {
                 item(key = "no-match", contentType = "banner") {
@@ -662,11 +690,18 @@ private fun rememberNowEpochMs(): State<Long> =
         }
     }
 
-/** Shares the address book as JSON via the system share sheet (no secrets). */
-private fun shareAddressBook(
+/**
+ * Serializes the address book (addresses + names only, never secrets) and copies
+ * it to the clipboard — no share sheet, the app never hands data to external
+ * apps. Returns true when the JSON landed on the clipboard.
+ */
+private suspend fun copyAddressBook(
     context: android.content.Context,
     accounts: List<WalletAccount>,
-) {
-    val book = Json.encodeToString(ListSerializer(WalletAccount.serializer()), accounts)
-    BackupExporter.shareAddressBook(context, book)
-}
+): Boolean =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val book = Json.encodeToString(ListSerializer(WalletAccount.serializer()), accounts)
+            copyToClipboard(context, book)
+        }.getOrDefault(false)
+    }

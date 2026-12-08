@@ -1,7 +1,5 @@
 package com.secretarrow.flgo.nav
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -24,13 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import com.secretarrow.flgo.feature.ai.AiChatScreen
 import com.secretarrow.flgo.feature.airdrop.AirdropScreen
+import com.secretarrow.flgo.feature.browser.InAppBrowserScreen
 import com.secretarrow.flgo.feature.guide.GuideScreen
 import com.secretarrow.flgo.feature.home.HomeScreen
 import com.secretarrow.flgo.feature.settings.SettingsScreen
@@ -81,7 +79,17 @@ data class AccountDetailKey(
     val accountId: String,
 ) : NavKey
 
-/** Callbacks that screens use to move around and open external URLs. */
+/**
+ * In-app browser overlay. Every URL in the app resolves here — FL GO never
+ * launches an external browser or app (native in-app policy).
+ */
+@Serializable
+data class BrowserKey(
+    val url: String,
+    val title: String? = null,
+) : NavKey
+
+/** Callbacks that screens use to move around. All URLs stay in-app. */
 interface Nav {
     fun openGuide()
 
@@ -103,7 +111,14 @@ interface Nav {
 
     fun openAccount(accountId: String)
 
+    /**
+     * Opens [url] inside the IN-APP browser overlay — the app never hands
+     * links to an external browser or another app (policy).
+     */
     fun openExternal(url: String)
+
+    /** Pops the topmost pushed entry of the current tab's stack. */
+    fun popSelf()
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +171,6 @@ class TopLevelBackStack<T : Any>(
 
 private class NavImpl(
     private val stack: TopLevelBackStack<Any>,
-    private val context: android.content.Context,
 ) : Nav {
     override fun openGuide() = stack.add(GuideKey)
 
@@ -178,10 +192,9 @@ private class NavImpl(
 
     override fun openAccount(accountId: String) = stack.add(AccountDetailKey(accountId))
 
-    override fun openExternal(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
-    }
+    override fun openExternal(url: String) = stack.add(BrowserKey(url))
+
+    override fun popSelf() = stack.removeLast()
 }
 
 private val TOP_LEVEL_ROUTES: List<Pair<Any, ImageVector>> =
@@ -203,8 +216,7 @@ fun FlRoot(
     onDeepLinkConsumed: () -> Unit,
 ) {
     val topLevelBackStack = remember { TopLevelBackStack<Any>(HomeKey) }
-    val context = LocalContext.current
-    val nav = remember(topLevelBackStack, context) { NavImpl(topLevelBackStack, context) }
+    val nav = remember(topLevelBackStack) { NavImpl(topLevelBackStack) }
 
     LaunchedEffect(deepLinkRoute) {
         when (deepLinkRoute) {
@@ -256,6 +268,7 @@ fun FlRoot(
                     entry<ImportWalletKey> { ImportWalletScreen(nav) }
                     entry<BatchCreateKey> { BatchCreateScreen() }
                     entry<AccountDetailKey> { key -> AccountDetailScreen(nav, key.accountId) }
+                    entry<BrowserKey> { key -> InAppBrowserScreen(nav = nav, url = key.url, title = key.title) }
                 },
             // innerPadding is consumed here so screens never overlap the top status bar
             // or the bottom system gesture/nav bar (edge-to-edge requirement).

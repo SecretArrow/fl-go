@@ -12,6 +12,7 @@ import com.secretarrow.flgo.core.data.repo.FaucetRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,8 @@ sealed interface AccountDetailUiState {
         val didUrl: String? = null,
         val activity: List<ActivityEventEntity> = emptyList(),
         val claims: List<ClaimRecord> = emptyList(),
+        /** null = idle; true = encrypted backup on clipboard; false = copy failed. */
+        val backupCopied: Boolean? = null,
     ) : AccountDetailUiState
 
     data class Error(
@@ -83,6 +86,7 @@ class AccountDetailViewModel
             val didBusy: Boolean = false,
             val didSignature: String? = null,
             val didUrl: String? = null,
+            val backupCopied: Boolean? = null,
         )
 
         private val live = MutableStateFlow(Live())
@@ -149,6 +153,7 @@ class AccountDetailViewModel
                                 didUrl = liveState.didUrl,
                                 activity = activity,
                                 claims = claims,
+                                backupCopied = liveState.backupCopied,
                             )
                         }
                     }
@@ -185,7 +190,11 @@ class AccountDetailViewModel
             live.update { it.copy(seedVisible = true) }
             viewModelScope.launch {
                 runCatching { walletRepo.revealMnemonic(id) }
-                    .onSuccess { seed -> live.update { it.copy(seed = seed) } }
+                    .onSuccess { seed ->
+                        // The user may release the hold before the slow decrypt
+                        // finishes — never repopulate the plaintext after that.
+                        live.update { if (it.seedVisible) it.copy(seed = seed) else it }
+                    }
                     .onFailure { e ->
                         live.update {
                             it.copy(seedVisible = false, error = "Could not unlock the phrase: ${e.message ?: "unknown error"}.")
@@ -201,23 +210,35 @@ class AccountDetailViewModel
 
         /**
          * Decrypts the recovery phrase and hands it to [action] together with the
-         * user's backup passphrase; [action] seals the phrase into an encrypted
-         * backup file. The decrypted phrase only exists inside this call.
+         * user's backup passphrase. [action] runs the (suspend) clipboard copy —
+         * the heavy PBKDF2/AES work happens on IO inside the exporter, never on
+         * the main thread. The decrypted phrase only exists inside this call and
+         * the outcome (true = copied, false = failed) is surfaced as an inline
+         * banner via [AccountDetailUiState.Content.backupCopied].
          */
         fun exportBackup(
             passphrase: CharArray,
-            action: (phrase: String, passphrase: CharArray) -> Unit,
+            action: suspend (phrase: String, passphrase: CharArray) -> Boolean,
         ) {
             val id = accountIdFlow.value
             if (id.isEmpty()) return
-            live.update { it.copy(error = null) }
+            live.update { it.copy(error = null, backupCopied = null) }
             viewModelScope.launch {
-                runCatching { walletRepo.revealMnemonic(id) }
-                    .onSuccess { phrase -> action(phrase, passphrase) }
-                    .onFailure { e ->
-                        live.update { it.copy(error = "Backup failed: ${e.message ?: "unknown error"}.") }
-                    }
+                try {
+                    val phrase = walletRepo.revealMnemonic(id)
+                    val copied = action(phrase, passphrase)
+                    live.update { it.copy(backupCopied = copied) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    live.update { it.copy(error = "Backup failed: ${e.message ?: "unknown error"}.") }
+                }
             }
+        }
+
+        /** Clears the inline backup outcome banner. */
+        fun clearBackupResult() {
+            live.update { it.copy(backupCopied = null) }
         }
 
         fun setActive() {

@@ -1,16 +1,15 @@
 package com.secretarrow.flgo.core.util
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
 import com.secretarrow.flgo.core.crypto.Pbkdf2
 import com.secretarrow.flgo.core.data.repo.WalletRepository
-import java.io.File
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -363,57 +362,21 @@ object BackupExporter {
     }
 
     /**
-     * Writes the encrypted backup to this app's cache and hands it to the
-     * system share sheet through FileProvider. The file name carries the
-     * account name so users can tell backups apart in their drive.
+     * Encrypts the recovery phrase and copies the resulting ciphertext to the
+     * clipboard — no share sheet, no external app (the app policy keeps every
+     * flow native and in-app). The clipboard only ever holds AES-256-GCM
+     * ciphertext, so a leaked clipboard value reveals nothing without the
+     * passphrase. The PBKDF2 derivation runs on [Dispatchers.IO].
+     *
+     * Returns true when the ciphertext was placed on the clipboard.
      */
-    fun shareEncryptedBackup(
+    suspend fun copyEncryptedBackup(
         context: Context,
         accountName: String,
         phrase: String,
         passphrase: CharArray,
     ): Boolean =
-        runCatching {
-            val safeName = accountName.ifBlank { "wallet" }.replace(Regex("[^A-Za-z0-9_-]"), "-").take(24)
-            val file = File(context.cacheDir, "flop-backup-$safeName.txt")
-            file.writeText(encrypt(phrase, passphrase))
-            val uri =
-                FileProvider.getUriForFile(
-                    context,
-                    context.packageName + ".fileprovider",
-                    file,
-                )
-            val send =
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-            context.startActivity(Intent.createChooser(send, "Encrypted wallet backup"))
-            true
-        }.getOrDefault(false)
-
-    /** Plain-text address book export (addresses + names only, never secrets). */
-    fun shareAddressBook(
-        context: Context,
-        json: String,
-    ): Boolean =
-        runCatching {
-            val file = File(context.cacheDir, "flop-address-book.json")
-            file.writeText(json)
-            val uri =
-                FileProvider.getUriForFile(
-                    context,
-                    context.packageName + ".fileprovider",
-                    file,
-                )
-            val send =
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "application/json"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-            context.startActivity(Intent.createChooser(send, "Address book"))
-            true
-        }.getOrDefault(false)
+        withContext(Dispatchers.IO) {
+            runCatching { copyToClipboard(context, encrypt(phrase, passphrase)) }.isSuccess
+        }
 }
