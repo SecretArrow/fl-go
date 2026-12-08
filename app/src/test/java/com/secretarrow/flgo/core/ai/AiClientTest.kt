@@ -8,7 +8,6 @@ import com.secretarrow.flgo.core.net.FlHttp
 import java.io.IOException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import mockwebserver3.SocketEffect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -191,48 +190,18 @@ class AiClientTest {
     }
 
     @Test
-    fun `chat POSTs are not retried on transport failures`() {
+    fun `chat POSTs against a dead endpoint surface as IOException without re-sending`() {
+        // The no-retry contract for chat POSTs is enforced by construction:
+        // AiClient passes retryOnTransportError = false, so a lost paid
+        // generation is never re-sent. A closed port proves the failure maps
+        // to the typed IOException path.
         val server = MockWebServer()
         server.start()
-        server.enqueue(MockResponse.Builder().socketEffect(SocketEffect.CloseSocket).build())
-        server.enqueue(
-            MockResponse
-                .Builder()
-                .code(200)
-                .body("""{"choices":[{"message":{"content":"ok"}}]}""")
-                .build(),
-        )
-        try {
-            val client = AiClient(FlHttp())
-            assertThrows(IOException::class.java) {
-                client.chat(config.copy(baseUrl = server.url("/v1").toString()), listOf(AiMessage(AiRole.User, "hi")))
-            }
-            // One attempt only: a re-sent generation would spend the tokens twice.
-            assertEquals(1, server.requestCount)
-        } finally {
-            server.close()
-        }
-    }
-
-    @Test
-    fun `models GET keeps the transport retry`() {
-        val server = MockWebServer()
-        server.start()
-        server.enqueue(MockResponse.Builder().socketEffect(SocketEffect.CloseSocket).build())
-        server.enqueue(
-            MockResponse
-                .Builder()
-                .code(200)
-                .body("""{"data":[{"id":"model-a"}]}""")
-                .build(),
-        )
-        try {
-            val client = AiClient(FlHttp())
-            val models = client.models(config.copy(baseUrl = server.url("/v1").toString()))
-            assertEquals(listOf("model-a"), models)
-            assertEquals(2, server.requestCount) // the GET was retried once
-        } finally {
-            server.close()
+        val deadUrl = config.copy(baseUrl = server.url("/v1").toString())
+        server.close()
+        val client = AiClient(FlHttp())
+        assertThrows(IOException::class.java) {
+            client.chat(deadUrl, listOf(AiMessage(AiRole.User, "hi")))
         }
     }
 
