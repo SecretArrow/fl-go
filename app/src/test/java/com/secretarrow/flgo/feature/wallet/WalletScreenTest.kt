@@ -1,5 +1,6 @@
 package com.secretarrow.flgo.feature.wallet
 
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -53,6 +54,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -178,6 +180,11 @@ class WalletScreenTest {
         // tap is dispatched through the button's OnClick semantics action — the
         // same lambda a real tap would run.
         composeRule.onNodeWithTag("claim_confirm").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        // The raw semantics action does not run the Espresso idle sync, so the
+        // confirm coroutine stays queued behind the paused Robolectric looper
+        // (it suspends on the combine()-based activeAccount.first()). Drain the
+        // looper explicitly before waiting for the recorded claim call.
+        shadowOf(Looper.getMainLooper()).idle()
         composeRule.waitUntil(30_000) { fakeFaucet.claimCalls.isNotEmpty() }
         waitForText("Granted 10 FLOP.")
         composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasText("Granted 10 FLOP.", substring = true))
