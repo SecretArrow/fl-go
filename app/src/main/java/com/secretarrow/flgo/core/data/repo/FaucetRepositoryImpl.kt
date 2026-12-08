@@ -12,6 +12,7 @@ import com.secretarrow.flgo.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flgo.core.data.model.ClaimRecord
 import com.secretarrow.flgo.core.data.model.FaucetClaimState
 import com.secretarrow.flgo.core.data.model.FaucetClaimV2Result
+import com.secretarrow.flgo.core.data.model.FaucetPoolSnapshot
 import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.WalletAccount
 import javax.inject.Inject
