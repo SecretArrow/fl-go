@@ -1,0 +1,110 @@
+package com.secretarrow.flgo.di
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.room.Room
+import com.secretarrow.flgo.core.FlCoreBridge
+import com.secretarrow.flgo.core.KotlinFlCore
+import com.secretarrow.flgo.core.crypto.CryptoVault
+import com.secretarrow.flgo.core.crypto.KeystoreVault
+import com.secretarrow.flgo.core.data.db.ActivityEventDao
+import com.secretarrow.flgo.core.data.db.ChatSessionDao
+import com.secretarrow.flgo.core.data.db.FlDatabase
+import com.secretarrow.flgo.core.data.db.TaskStateDao
+import com.secretarrow.flgo.core.data.repo.ActivityRepository
+import com.secretarrow.flgo.core.data.repo.ActivityRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.AiRepository
+import com.secretarrow.flgo.core.data.repo.AiRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.AirdropRepository
+import com.secretarrow.flgo.core.data.repo.AirdropRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.SettingsRepository
+import com.secretarrow.flgo.core.data.repo.SettingsRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.StatsRepository
+import com.secretarrow.flgo.core.data.repo.StatsRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.WalletRepository
+import com.secretarrow.flgo.core.data.repo.WalletRepositoryImpl
+import com.secretarrow.flgo.core.notifications.Notifier
+import com.secretarrow.flgo.core.notifications.SystemNotifier
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+private const val DATASTORE_NAME = "fl_settings"
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DataStoreModule {
+    @Provides
+    @Singleton
+    fun provideDataStore(
+        @ApplicationContext context: Context,
+    ): DataStore<Preferences> =
+        androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+            produceFile = { context.preferencesDataStoreFile(DATASTORE_NAME) },
+        )
+
+    @Provides
+    @Singleton
+    fun provideDatabase(
+        @ApplicationContext context: Context,
+    ): FlDatabase =
+        Room
+            .databaseBuilder(context, FlDatabase::class.java, FlDatabase.NAME)
+            .fallbackToDestructiveMigration(false)
+            .build()
+
+    @Provides
+    fun provideTaskStateDao(db: FlDatabase): TaskStateDao = db.taskStateDao()
+
+    @Provides
+    fun provideChatSessionDao(db: FlDatabase): ChatSessionDao = db.chatSessionDao()
+
+    @Provides
+    fun provideActivityEventDao(db: FlDatabase): ActivityEventDao = db.activityEventDao()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class BindsModule {
+    @Binds
+    @Singleton
+    abstract fun bindFlCoreBridge(impl: KotlinFlCore): FlCoreBridge
+
+    @Binds
+    @Singleton
+    abstract fun bindCryptoVault(impl: KeystoreVault): CryptoVault
+
+    @Binds
+    @Singleton
+    abstract fun bindWalletRepository(impl: WalletRepositoryImpl): WalletRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAirdropRepository(impl: AirdropRepositoryImpl): AirdropRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindStatsRepository(impl: StatsRepositoryImpl): StatsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAiRepository(impl: AiRepositoryImpl): AiRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindActivityRepository(impl: ActivityRepositoryImpl): ActivityRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindNotifier(impl: SystemNotifier): Notifier
+}

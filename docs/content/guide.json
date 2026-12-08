@@ -1,0 +1,155 @@
+{
+  "updatedAt": "2026-12-07",
+  "sections": [
+    {
+      "id": "about-flop",
+      "title": "What is the FLOP Network and the genesis airdrop?",
+      "intro": "The FLOP Network currently runs as a public testnet: Substrate wallets (SS58 addresses) receive FLOP testnet tokens from the faucet, and GPU miners serve AI inference with escrow. The genesis airdrop is the reward distribution for honestly active testnet participants. The activity snapshot is expected around late February 2027 and genesis in the first quarter of 2027. FL Toolkit, this app, is an independent community helper and not an official FLOP Labs product.",
+      "steps": [
+        {
+          "title": "A testnet built for AI",
+          "body": "The FLOP testnet uses SS58 addresses (the Substrate format) and a FLOP token with 18 decimals, so 1 FLOP = 10^18 planck. GPU miners power the network by serving model inference, and what counts toward the airdrop is genuine usage: real transactions, real inference and real participation. All of your activity is recorded on-chain and can be inspected by anyone through the block explorer.",
+          "links": []
+        },
+        {
+          "title": "What the genesis airdrop is",
+          "body": "The genesis airdrop rewards testnet users who stay honestly active until the snapshot window closes. Only genuine usage counts: self-mining, wash-spending and bot farming are banned on-chain, and accounts flagged for that behaviour lose their rewards. Doing a little genuine activity every day is therefore always better than a burst of fake activity.",
+          "links": []
+        },
+        {
+          "title": "The role of FL Toolkit on your journey",
+          "body": "This app helps you manage wallets, claim from the faucet, monitor network statistics, work through the airdrop task list and get answers through FL Assistant in the AI tab. Your seed phrase is stored encrypted on the device through the Android Keystore and is never sent to any server. FL Toolkit never asks for your seed phrase and never suggests buying FLOP tokens.",
+          "links": []
+        }
+      ],
+      "links": [
+        {
+          "label": "Testnet explorer (testnet.flopscan.io)",
+          "url": "https://testnet.flopscan.io"
+        }
+      ]
+    },
+    {
+      "id": "how-to-join",
+      "title": "How to join, step by step",
+      "intro": "Follow the five steps below in order; all of them can be done directly in this app. Start with creating a wallet, back up the seed phrase, top up through the faucet, complete your first transaction, then keep a daily rhythm until the snapshot.",
+      "steps": [
+        {
+          "title": "Create a testnet wallet",
+          "body": "Open the Wallet tab, tap \"Create wallet\", choose a 12 or 24 word phrase, then name the account. Your SS58 address appears immediately on the Home screen and is used for all of your airdrop activity. If you already own a Substrate wallet, just tap \"Import wallet\" and enter its recovery phrase.",
+          "links": []
+        },
+        {
+          "title": "Back up the seed phrase",
+          "body": "On the \"Back up your recovery phrase\" step, write all the words on paper and keep them somewhere safe — do not just photograph them — then tap \"I saved it\". The seed phrase is the only way to recover the wallet; the FLOP team will never ask for it. To view it again later, open the account detail and hold \"Hold to reveal recovery phrase\".",
+          "links": []
+        },
+        {
+          "title": "Top up through the testnet faucet",
+          "body": "In the Wallet tab tap \"Claim from faucet\"; some claims must be finished through the official web faucet, and the \"Open web faucet\" button takes you there. The faucet has a 24 hour cooldown (86400 seconds) and a 10 FLOP per 24 hours cap, so turn on \"Faucet reminders\" in Settings to never miss your next claim window.",
+          "links": []
+        },
+        {
+          "title": "Complete your first transaction",
+          "body": "Use the claimed FLOP for genuine on-chain activity, for example AI inference — not circular transfers between your own wallets. Afterwards open the account detail: the \"Free FLOP\", \"Reserved FLOP\" and nonce fields show your activity trail, and \"View on explorer\" verifies it on testnet.flopscan.io. The next faucet refill also requires settled, genuine inference spending.",
+          "links": []
+        },
+        {
+          "title": "Keep a daily rhythm until the snapshot",
+          "body": "Open the Airdrop tab every day to tick finished tasks, the Stats tab to watch the head block and miners, and the AI tab whenever you have a question. Complete the whole task list before the snapshot window ends so your activity trail is complete when the genesis reward calculation runs.",
+          "links": []
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "anti-sybil-rules",
+      "title": "Anti-sybil rules and prohibitions",
+      "intro": "The genesis airdrop only rewards honest usage. Violations are checked on-chain, and flagged accounts lose their rewards. The four rules below apply to every participant without exception.",
+      "steps": [
+        {
+          "title": "Self-mining is banned",
+          "body": "Agent vouchers only come from genuine inference, not from mining or routing work to wallets you control yourself. Fabricated activity that only looks like real demand is read as an abuse pattern by the on-chain checks, and those accounts are disqualified from the reward distribution.",
+          "links": []
+        },
+        {
+          "title": "Wash-spending does not count",
+          "body": "Circular or simulated transactions never count toward voucher eligibility. Moving FLOP between your own addresses is not genuine usage, no matter how much you move; what counts is inference that actually happens and produces real GPU work.",
+          "links": []
+        },
+        {
+          "title": "Wallet splitting is banned",
+          "body": "Spreading one identity across many wallets to farm vouchers disqualifies your entire allocation. Use one main wallet consistently for all of your testnet activity so your activity trail stays honest and easy to verify.",
+          "links": []
+        },
+        {
+          "title": "Faucet refill mechanics to respect",
+          "body": "Settled, genuine inference spending unlocks a 10 FLOP refill, capped at 10 FLOP per 24 hours with an 86400 second cooldown; the current minimum spend always shows on the Faucet card on the Home screen. The next refill again requires genuine spending, so the mechanic cannot be looped to multiply your balance. Use the cooldown to build a healthy daily rhythm: claim, spend on inference, then repeat tomorrow.",
+          "links": []
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "snapshot-timeline",
+      "title": "Timeline to the snapshot and genesis",
+      "intro": "Testnet activity is running now. The snapshot is expected around late February 2027 and genesis in the first quarter of 2027; you can watch the countdown every day on the \"Genesis snapshot\" card on the Home screen.",
+      "steps": [
+        {
+          "title": "Now until early 2027: build your activity trail",
+          "body": "Complete every Setup task once, then keep the daily rhythm: claim the faucet on cooldown, spend FLOP on genuine inference and watch the network statistics. Small consistent daily activity builds a trail that is worth far more than a spike at the end.",
+          "links": []
+        },
+        {
+          "title": "Toward late February 2027: the snapshot window",
+          "body": "Finish the entire task list and keep your wallet active before the snapshot window closes. Turn on \"Snapshot alerts\" in Settings so the app warns you as the date approaches; the countdown runs automatically on the Home screen.",
+          "links": []
+        },
+        {
+          "title": "Q1 2027: genesis",
+          "body": "Genesis is expected in the first quarter of 2027 after the snapshot is taken. The snapshot result is the basis for distributing rewards to honestly active participants, so make sure no anti-sybil rule is broken up to the last day.",
+          "links": []
+        },
+        {
+          "title": "Do not wait for the last minute",
+          "body": "The reward calculation cannot be repeated after the snapshot is taken. Open the Airdrop tab now, tick what is done, and leave yourself time to fix what is not instead of racing the countdown in the final week.",
+          "links": []
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "seed-safety-faq",
+      "title": "Seed phrase safety FAQ",
+      "intro": "The seed phrase (recovery phrase) is the 12 or 24 words that control your wallet. This section answers the questions that come up most often about storing and protecting it.",
+      "steps": [
+        {
+          "title": "What exactly is a seed phrase?",
+          "body": "The seed phrase is the master key of your wallet: whoever holds it controls all FLOP at that address, in any app. In FL Toolkit it is stored encrypted through the Android Keystore and can only be seen while holding \"Hold to reveal recovery phrase\" in the account detail.",
+          "links": []
+        },
+        {
+          "title": "How should it be stored?",
+          "body": "Write the words on paper and keep them somewhere safe only you know; never store them as a photo or a phone note that could leak with the device. When copying them, make sure nobody else can see your screen, then tap \"I saved it\" to finish wallet creation.",
+          "links": []
+        },
+        {
+          "title": "May I share it for verification?",
+          "body": "Never. The FLOP team will never ask for your seed phrase, FL Assistant will never ask for it, and no official process ever needs it. Every such request — for example through a private message or a fake website — is a scam.",
+          "links": []
+        },
+        {
+          "title": "What if the seed phrase is lost?",
+          "body": "There is no reset button: without the seed phrase the wallet cannot be recovered on any device. The delete menu in the \"Danger zone\" only removes the wallet from this device, while the on-chain funds remain at the address; the only way back in is the phrase you backed up.",
+          "links": []
+        },
+        {
+          "title": "It is only a testnet wallet — secure it anyway?",
+          "body": "Yes. Good security habits on the testnet carry over to any wallet you manage later. Turn on \"App lock\" in the Security section of Settings so balances, tasks and the seed phrase stay protected if someone else uses your phone; your device screen lock or biometrics form the first layer.",
+          "links": []
+        }
+      ],
+      "links": []
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "updatedAt": "2026-12-07",
+  "tasks": [
+    {
+      "id": "create-wallet",
+      "category": "Setup",
+      "title": "Create a dedicated FLOP testnet wallet",
+      "description": "Open the Wallet tab, tap \"Create wallet\", pick a 12 or 24 word phrase, then name the account. The SS58 address that appears is used for all of your airdrop activity.",
+      "detail": "Use one wallet dedicated to the FLOP testnet so its activity history stays clean and easy for you to monitor.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "back-up-seed-phrase",
+      "category": "Setup",
+      "title": "Back up the seed phrase outside your phone",
+      "description": "On the \"Back up your recovery phrase\" step, write every word on paper, store it somewhere safe, then tap \"I saved it\".",
+      "detail": "The seed phrase is the only way to recover the wallet. Make sure nobody else can see your screen while you copy it.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "import-wallet",
+      "category": "Setup",
+      "title": "Import a Substrate wallet you already own",
+      "description": "Open the Wallet tab, tap \"Import wallet\", then enter your 12 or 24 word recovery phrase to use the existing SS58 address.",
+      "detail": "The imported address is immediately ready for faucet claims, testnet transactions and monitoring through the block explorer.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "first-faucet-claim",
+      "category": "Setup",
+      "title": "Claim your first FLOP testnet tokens from the faucet",
+      "description": "In the Wallet tab tap \"Claim from faucet\". If the claim must be finished on the web, the \"Open web faucet\" button opens the official faucet.",
+      "detail": "Once the claim lands, tap \"Refresh balance\" in the account detail to see your \"Free FLOP\" balance.",
+      "links": [
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "first-transaction",
+      "category": "Setup",
+      "title": "Complete your first testnet transaction",
+      "description": "Use the claimed FLOP for genuine on-chain activity, for example AI inference, then watch the balance and nonce change in the account detail.",
+      "detail": "Press \"View on explorer\" in the account detail to verify your transaction on testnet.flopscan.io. Circular or simulated transactions never count.",
+      "links": [
+        {
+          "label": "Open the explorer",
+          "url": "https://testnet.flopscan.io"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "daily-faucet",
+      "category": "Daily",
+      "title": "Claim the faucet daily with cooldown discipline",
+      "description": "The faucet cooldown lasts 24 hours (86,400 seconds) with a 10 FLOP per 24 hours cap. Turn on \"Faucet reminders\" in Settings so you never miss it.",
+      "detail": "The Faucet card on the Home screen always shows the status, your remaining daily cap and the remaining cooldown.",
+      "links": [
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "inference-spend",
+      "category": "Daily",
+      "title": "Spend FLOP on genuine AI inference",
+      "description": "Faucet refills only open through genuine usage: settled inference spending unlocks a 10 FLOP refill, capped at 10 FLOP per 24 hours.",
+      "detail": "The current minimum spend always shows on the Faucet card. Wash-spending is banned on-chain; circular or simulated transactions never count and can get the account flagged.",
+      "links": [],
+      "difficulty": "Hard"
+    },
+    {
+      "id": "check-stats",
+      "category": "Daily",
+      "title": "Watch the head block and miners in the Stats tab",
+      "description": "Tap the refresh icon in the Stats tab to load the head block, ready miners, fee multiplier, minimum escrow and the community miner leaderboard.",
+      "detail": "While your device is offline, the Stats tab shows the stored snapshot until the connection returns.",
+      "links": [
+        {
+          "label": "Miner data (flopmesh)",
+          "url": "https://flopmesh.com"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "ask-fl-assistant",
+      "category": "Daily",
+      "title": "Ask FL Assistant one thing every day",
+      "description": "Open the AI tab and ask about the faucet, miners, or how to follow the airdrop safely; the assistant knows your task progress and faucet status.",
+      "detail": "The first time, you need to pick an AI provider in Settings (an OpenAI-compatible endpoint such as OpenRouter or NVIDIA NIM); your API key is stored encrypted on the device.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "understand-planck",
+      "category": "Advanced",
+      "title": "Understand the planck unit",
+      "description": "1 FLOP = 10^18 planck; the FLOP token uses 18 decimals like most Substrate networks.",
+      "detail": "You never have to compute it yourself: planck balances are converted to FLOP automatically on the Home screen, the Wallet tab and the account detail.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "read-guide",
+      "category": "Advanced",
+      "title": "Read all five guide sections end to end",
+      "description": "Read from start to finish: the FLOP Network and genesis airdrop introduction, the step-by-step joining guide, the anti-sybil rules, the snapshot timeline, and the seed phrase safety FAQ.",
+      "detail": "Use the \"Open guide\" button on the Home screen; the same material is the reference FL Assistant uses when answering your questions.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "monitor-snapshot",
+      "category": "Advanced",
+      "title": "Monitor the snapshot countdown on the Home screen",
+      "description": "The \"Genesis snapshot\" card counts down to around late February 2027; finish every task and keep the wallet active before the window closes.",
+      "detail": "Turn on \"Snapshot alerts\" in Settings to be warned as the snapshot date approaches; genesis is expected in Q1 2027.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "know-the-miners",
+      "category": "Advanced",
+      "title": "Get to know the miners and GPU market in the Stats tab",
+      "description": "The leaderboard shows the miners ready to serve inference with their models, latency and in-progress job counts.",
+      "detail": "The \"GPUs (H100e)\" and \"GPU providers\" tiles summarize community-known GPU capacity; the numbers are most accurate while online.",
+      "links": [
+        {
+          "label": "FLOP GPU market",
+          "url": "https://gpus.flop.finance"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "protect-seed-phrase",
+      "category": "Safety",
+      "title": "Never share your seed phrase",
+      "description": "No legitimate party will ever ask for your seed phrase — not the FLOP team, not FL Assistant; any such request is a scam.",
+      "detail": "The seed phrase is never sent to any server and is stored encrypted through the Android Keystore on your device.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "watch-for-scams",
+      "category": "Safety",
+      "title": "Watch out for fake FLOP tokens and unofficial channels",
+      "description": "No FLOP token is for sale; any \"FLOP\" offered today is a scam, and there is no official Discord or Telegram.",
+      "detail": "FL Toolkit is an independent community helper app, not an official FLOP Labs product; do not trust private messages claiming to be the official team.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "enable-app-lock",
+      "category": "Safety",
+      "title": "Enable app lock to protect the wallet",
+      "description": "Open Settings, find the Security section, and turn on \"App lock\" so balances, tasks and the seed phrase stay protected when someone else uses your phone.",
+      "detail": "App lock uses your device screen lock or biometrics and is the second layer above the Keystore encryption.",
+      "links": [],
+      "difficulty": "Easy"
+    }
+  ]
+}
