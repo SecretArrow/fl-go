@@ -287,8 +287,9 @@ class AirdropViewModel
                             refreshing = context.refreshing,
                             refreshError = context.refreshError,
                         )
-                    }.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
-                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AirdropUiState.Loading)
+                    }
+                }.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AirdropUiState.Loading)
 
         /** null selects every category; switching filters clears the campaign focus. */
         fun setFilter(category: TaskCategory?) {

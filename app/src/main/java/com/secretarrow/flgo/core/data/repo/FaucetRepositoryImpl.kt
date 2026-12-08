@@ -220,7 +220,7 @@ class FaucetRepositoryImpl
                     )
                     if (settled) {
                         if (result.kind == ClaimOutcomeKind.Granted) {
-                            applyOutcomeToWallet(record, result, countAttempt = false)
+                            applyOutcomeToWallet(record.toRecord(), result, countAttempt = false)
                         }
                         resolved++
                     }
@@ -364,7 +364,7 @@ class FaucetRepositoryImpl
          * minutes that repeats the SAME nonce + signature.
          */
         private suspend fun scheduleFollowUp(
-            record: FaucetClaimEntity,
+            record: ClaimRecord,
             result: FaucetClaimV2Result,
             walletState: FaucetClaimState,
             snapshot: FaucetStatusSnapshot?,
@@ -449,7 +449,7 @@ class FaucetRepositoryImpl
                 freeFlop = null,
                 nonce = null,
             )
-            return claimDao.get(id) ?: throw FlCoreException("Claim record could not be stored")
+            return claimDao.get(id)?.toRecord() ?: throw FlCoreException("Claim record could not be stored")
         }
 
         /** Persists one POST outcome; Unknown keeps its nonce + signature for [reconcile]. */
@@ -482,7 +482,7 @@ class FaucetRepositoryImpl
                         reconciled = result.kind != ClaimOutcomeKind.Unknown,
                     ),
                 )
-            return claimDao.get(id) ?: throw FlCoreException("Claim record could not be stored")
+            return claimDao.get(id)?.toRecord() ?: throw FlCoreException("Claim record could not be stored")
         }
 
         /**
@@ -493,7 +493,7 @@ class FaucetRepositoryImpl
          * newer claim's timing stands.
          */
         private suspend fun applyOutcomeToWallet(
-            record: FaucetClaimEntity,
+            record: ClaimRecord,
             result: FaucetClaimV2Result,
             countAttempt: Boolean,
         ): FaucetClaimState {

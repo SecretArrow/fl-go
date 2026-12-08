@@ -68,7 +68,8 @@ class FlHttp(
             val headers =
                 buildMap {
                     response.headers.names().forEach { name ->
-                        response.headers(name)?.let { put(name.lowercase(), it) }
+                        val values = response.headers(name)
+                        if (!values.isNullOrEmpty()) put(name.lowercase(), values.joinToString(", "))
                     }
                 }
             HttpResponse(
