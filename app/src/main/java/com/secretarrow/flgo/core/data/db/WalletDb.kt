@@ -87,7 +87,10 @@ interface WalletDao {
     suspend fun upsertSecrets(secrets: List<WalletSecretEntity>)
 
     @Query("UPDATE wallet_account SET name = :name WHERE id = :id")
-    suspend fun rename(id: String, name: String)
+    suspend fun rename(
+        id: String,
+        name: String,
+    )
 
     @Query("DELETE FROM wallet_account WHERE id = :id")
     suspend fun delete(id: String)
@@ -108,7 +111,10 @@ interface WalletDao {
     )
 
     @Query("UPDATE wallet_account SET claimStateJson = :claimStateJson WHERE id = :id")
-    suspend fun updateClaimState(id: String, claimStateJson: String)
+    suspend fun updateClaimState(
+        id: String,
+        claimStateJson: String,
+    )
 
     /** Atomic wallet + secret insert (batch creation chunks call this). */
     @Transaction
