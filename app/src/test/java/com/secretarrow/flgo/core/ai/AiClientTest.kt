@@ -285,7 +285,7 @@ class AiClientTest {
             assertEquals(1, result.toolCalls.size)
             assertEquals("call-1", result.toolCalls.single().id)
             assertEquals("get_faucet_status", result.toolCalls.single().name)
-            val sent = server.takeRequest().body.utf8()
+            val sent = server.takeRequest().body!!.utf8()
             assertTrue(sent.contains("\"tool_choice\":\"auto\""))
             assertTrue(sent.contains("\"tools\":["))
             assertTrue(sent.contains("\"name\":\"prepare_faucet_claim\""))

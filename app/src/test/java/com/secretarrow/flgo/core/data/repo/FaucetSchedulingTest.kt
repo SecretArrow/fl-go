@@ -195,7 +195,7 @@ class FaucetSchedulingTest {
 
     /** A server refusal with optional protocol windows (never agent_daily_cap). */
     private fun refused(
-        retryAfterSeconds: Long?,
+        retryAfterSeconds: Long? = null,
         nextEligibleAtEpochMs: Long? = null,
     ) = FaucetClaimV2Result(
         kind = ClaimOutcomeKind.Refused,

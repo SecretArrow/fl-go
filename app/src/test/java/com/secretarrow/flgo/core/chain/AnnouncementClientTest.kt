@@ -74,7 +74,7 @@ class AnnouncementClientTest {
         """.trimIndent()
 
     @Test
-    fun `parses the live llms.txt sample`() {
+    fun `parses the live llms_txt sample`() {
         val client = AnnouncementClient(FlHttp())
         val pages = client.parseDocsPages(llmsFixture)
         assertEquals(8, pages.size)

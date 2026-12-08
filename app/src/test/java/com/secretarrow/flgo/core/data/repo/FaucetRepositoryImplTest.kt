@@ -318,7 +318,7 @@ class FaucetRepositoryImplTest {
             insertWalletRow()
             val requestedAt = System.currentTimeMillis() - 60_000L
             val recordId =
-                insertUnknownRecord(requestedAtEpochMs = requestedAt, nonce = "1700000000123", signatureHex = UNKNOWN_SIGNATURE)
+                insertUnknownRecord(requestedAtEpochMs = requestedAt, nonce = "1700000000123")
             bridge.faucetClaimSignedResult = granted()
 
             val resolved = repo.reconcile()
@@ -542,7 +542,7 @@ class FaucetRepositoryImplTest {
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
         const val ACCOUNT_ID = "account-1"
-        const val UNKNOWN_SIGNATURE = "0x" + "aa".repeat(64)
+        val UNKNOWN_SIGNATURE = "0x" + "aa".repeat(64)
         const val HOUR_MS = 3_600_000L
         const val DAY_MS = 86_400_000L
         const val JITTER_MAX_MS = 120_000L

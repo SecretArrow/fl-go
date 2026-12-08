@@ -42,7 +42,7 @@ class BatchCreateViewModelTest {
         }
 
     @Test
-    fun `count selection is coerced into 1..50`() =
+    fun `count selection is coerced into 1 to 50`() =
         runTest {
             val vm = BatchCreateViewModel(walletRepo)
 

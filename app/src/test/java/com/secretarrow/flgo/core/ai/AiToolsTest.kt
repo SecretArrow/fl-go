@@ -11,6 +11,7 @@ import com.secretarrow.flgo.core.data.model.NetworkStats
 import com.secretarrow.flgo.core.data.model.TaskState
 import com.secretarrow.flgo.testing.TEST_ADDRESS
 import com.secretarrow.flgo.testing.testAccount
+import com.secretarrow.flgo.testing.testAnnouncement
 import com.secretarrow.flgo.testing.testBalance
 import com.secretarrow.flgo.testing.testCampaign
 import com.secretarrow.flgo.testing.testClaimEligibility
@@ -73,7 +74,7 @@ class AiToolsTest {
             assertEquals(1L, root.longAt("grantFlop"))
             assertEquals(10L, root.longAt("refillFlop"))
             assertEquals(86_400L, root.longAt("cooldownSeconds"))
-            assertTrue(root.boolAt("funded"))
+            assertTrue(root.boolAt("funded") == true)
         }
 
     @Test

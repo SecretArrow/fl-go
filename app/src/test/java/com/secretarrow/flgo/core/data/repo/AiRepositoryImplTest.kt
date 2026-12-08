@@ -323,10 +323,10 @@ class AiRepositoryImplTest {
                 assertEquals(listOf(AiRole.User, AiRole.Assistant), updated.messages.map { it.role })
                 assertEquals("The faucet is funded and grants 1 FLOP.", updated.messages.last().content)
                 assertEquals(2, server.requestCount)
-                val first = server.takeRequest().body.utf8()
+                val first = server.takeRequest().body!!.utf8()
                 assertTrue(first.contains("\"tool_choice\":\"auto\""))
                 assertTrue(first.contains("get_faucet_status"))
-                val second = server.takeRequest().body.utf8()
+                val second = server.takeRequest().body!!.utf8()
                 assertTrue(second.contains("\"role\":\"tool\""))
                 assertTrue(second.contains("\"tool_call_id\":\"call-1\""))
                 assertTrue(toolMessageContent(second).contains("\"status\":\"ok\"")) // the tool result fed back
@@ -388,9 +388,9 @@ class AiRepositoryImplTest {
                     updated.messages.last().content,
                 )
                 server.takeRequest() // round 1
-                val second = server.takeRequest().body.utf8()
+                val second = server.takeRequest().body!!.utf8()
                 assertTrue(second.contains("\"role\":\"tool\"")) // round 1 results fed back
-                val third = server.takeRequest().body.utf8()
+                val third = server.takeRequest().body!!.utf8()
                 assertTrue(third.contains("\"role\":\"tool\"")) // round 2 results fed back
             } finally {
                 server.close()

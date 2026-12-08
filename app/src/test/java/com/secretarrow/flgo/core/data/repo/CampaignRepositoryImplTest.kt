@@ -133,7 +133,7 @@ class CampaignRepositoryImplTest {
         }
 
     @Test
-    fun `checklist task ids reference the bundled tasks.json catalog`() =
+    fun `checklist task ids reference the bundled tasks_json catalog`() =
         runTest {
             val taskIds =
                 AirdropRepositoryImpl(context, FakeTaskStateDao())

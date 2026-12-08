@@ -1,6 +1,7 @@
 package com.secretarrow.flgo.feature.settings
 
 import com.secretarrow.flgo.core.data.model.AppSettings
+import com.secretarrow.flgo.core.data.model.ThemeMode
 import com.secretarrow.flgo.testing.FakeAiRepository
 import com.secretarrow.flgo.testing.FakeFlCoreBridge
 import com.secretarrow.flgo.testing.FakeSettingsRepository
