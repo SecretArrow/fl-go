@@ -22,6 +22,9 @@ import com.secretarrow.flgo.testing.testClaimEligibility
 import com.secretarrow.flgo.testing.testNotifications
 import com.secretarrow.flgo.testing.testTask
 import java.time.Instant
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -250,5 +253,17 @@ class HomeViewModelTest {
         }
 
     /** First settled content state (refresh finished), skipping the transient one. */
-    private suspend fun settledContent(vm: HomeViewModel): HomeUiState.Content = vm.uiState.first { it is HomeUiState.Content && !it.refreshing } as HomeUiState.Content
+
+    /**
+     * The dashboard flow replays synthetic default frames (onStart emitters) when
+     * a subscriber arrives late, so "not refreshing" alone can match a frame that
+     * still holds defaults. Wait for a QUIET state: debounce swallows the burst of
+     * initial frames under virtual time and first() then reads the settled values.
+     */
+    @OptIn(FlowPreview::class)
+    private suspend fun settledContent(vm: HomeViewModel): HomeUiState.Content =
+        vm.uiState
+            .filterIsInstance<HomeUiState.Content>()
+            .debounce(250)
+            .first { !it.refreshing }
 }

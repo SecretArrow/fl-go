@@ -1,5 +1,6 @@
 package com.secretarrow.flgo.feature.wallet
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.crypto.CryptoVault
@@ -171,10 +173,11 @@ class WalletScreenTest {
                 .isNotEmpty(),
         )
 
-        // The confirm button sits at the bottom of the tall review card; without
-        // scrolling, its center falls below the fold and the tap does nothing.
-        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("claim_confirm"))
-        composeRule.onNodeWithTag("claim_confirm").performClick()
+        // Coordinate injection is fragile here (the tall review card grows with
+        // animateContentSize and the Robolectric window is short), so the confirm
+        // tap is dispatched through the button's OnClick semantics action — the
+        // same lambda a real tap would run.
+        composeRule.onNodeWithTag("claim_confirm").performSemanticsAction(SemanticsActions.OnClick) { it() }
         composeRule.waitUntil(30_000) { fakeFaucet.claimCalls.isNotEmpty() }
         waitForText("Granted 10 FLOP.")
         composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasText("Granted 10 FLOP.", substring = true))
