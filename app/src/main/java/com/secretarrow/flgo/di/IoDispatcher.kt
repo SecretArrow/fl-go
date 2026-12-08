@@ -20,5 +20,6 @@ annotation class IoDispatcher
 @InstallIn(SingletonComponent::class)
 object IoDispatcherModule {
     @Provides
+    @IoDispatcher
     fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
 }
