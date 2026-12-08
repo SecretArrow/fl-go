@@ -25,7 +25,8 @@ object FlConstants {
     const val FAUCET_URL: String = "https://faucet.flop.network"
 
     /** Community indexer endpoints (flopmesh) + GPU market snapshot. */
-    const val MINERS_URL: String = "https://flopmesh.com/api/miners"
+    const val MINERS_URL: String = "https://flopmesh.com/api/miners?all=1"
+    const val FALLBACK_MINERS_URL: String = "https://euinfer.stream/api/miners"
     const val LIVE_URL: String = "https://flopmesh.com/live"
     const val GPUS_SNAPSHOT_URL: String = "https://gpus.flop.finance/api/snapshot.csv"
 
