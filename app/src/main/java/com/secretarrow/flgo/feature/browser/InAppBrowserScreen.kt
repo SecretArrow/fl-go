@@ -263,8 +263,8 @@ fun InAppBrowserScreen(
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
             ) {
                 AndroidView(
-                    factory = { view ->
-                        view.setBackgroundColor(webViewBackground.toArgb())
+                    factory = {
+                        webView.setBackgroundColor(webViewBackground.toArgb())
                         webView
                     },
                     modifier = Modifier.fillMaxSize(),
