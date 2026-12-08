@@ -26,10 +26,14 @@ class MainActivityScenarioTest {
 
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             // The app asks for POST_NOTIFICATIONS a moment after the first
-            // frame. If the system permission dialog is up, accept it so the
-            // app content becomes the active window again.
-            if (device.findObject(UiSelector().textContains("notification")).waitForExists(6_000)) {
-                device.findObject(UiSelector().text("Allow")).click()
+            // frame ("Allow FL Toolkit to send you notifications?"). If that
+            // exact system dialog is up, accept it so the app content becomes
+            // the active window again. Tolerant: the smoke test must not fail
+            // on the cosmetic permission step.
+            runCatching {
+                if (device.findObject(UiSelector().textContains("to send you notifications")).waitForExists(6_000)) {
+                    device.findObject(UiSelector().text("Allow")).click()
+                }
             }
             val airdropLabel = device.findObject(UiSelector().text("Airdrop"))
             assertTrue(
