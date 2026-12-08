@@ -166,28 +166,28 @@ class HomeViewModel
                     // the flatMapLatest transform).
                     val content: Flow<HomeUiState> =
                         combine(
-                        walletRepo.activeAccount,
-                        airdropRepo.taskWithProgress(),
-                        surroundingsFlow,
-                        liveStateFlow,
-                    ) { account, tasks, surroundings, liveState ->
-                        HomeUiState.Content(
-                            account = account,
-                            tasksDone = tasks.count { it.second.done },
-                            tasksTotal = tasks.size,
-                            snapshotDaysLeft = Formatters.daysUntil(Formatters.snapshotTargetEpochMs),
-                            faucet = surroundings.faucet,
-                            faucetSummary = surroundings.faucet?.let(::describeFaucet).orEmpty(),
-                            claimEligibility = if (account == null) null else liveState.eligibility,
-                            campaign = surroundings.campaign,
-                            announcements = surroundings.announcements.latest,
-                            unseenAnnouncements = surroundings.announcements.unseenCount,
-                            headBlock = surroundings.stats?.headBlock,
-                            offline = liveState.offline,
-                            refreshing = liveState.refreshing,
-                            firstRunDone = liveState.settings.firstRunDone,
-                        )
-                    }
+                            walletRepo.activeAccount,
+                            airdropRepo.taskWithProgress(),
+                            surroundingsFlow,
+                            liveStateFlow,
+                        ) { account, tasks, surroundings, liveState ->
+                            HomeUiState.Content(
+                                account = account,
+                                tasksDone = tasks.count { it.second.done },
+                                tasksTotal = tasks.size,
+                                snapshotDaysLeft = Formatters.daysUntil(Formatters.snapshotTargetEpochMs),
+                                faucet = surroundings.faucet,
+                                faucetSummary = surroundings.faucet?.let(::describeFaucet).orEmpty(),
+                                claimEligibility = if (account == null) null else liveState.eligibility,
+                                campaign = surroundings.campaign,
+                                announcements = surroundings.announcements.latest,
+                                unseenAnnouncements = surroundings.announcements.unseenCount,
+                                headBlock = surroundings.stats?.headBlock,
+                                offline = liveState.offline,
+                                refreshing = liveState.refreshing,
+                                firstRunDone = liveState.settings.firstRunDone,
+                            )
+                        }
                     content.catch { emit(HomeUiState.Error("Could not load your FL dashboard. ${it.message ?: ""}".trim())) }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState.Loading)
 

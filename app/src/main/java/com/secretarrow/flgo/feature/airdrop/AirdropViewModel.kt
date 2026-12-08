@@ -252,48 +252,48 @@ class AirdropViewModel
                     // the flatMapLatest transform).
                     val content: Flow<AirdropUiState> =
                         combine(
-                        checklistFlow,
-                        campaignRepo.campaigns,
-                        announcementsFlow,
-                        activeWalletFlow,
-                        contextFlow,
-                    ) { checklist, campaigns, announcements, wallet, context ->
-                        val granted = wallet.claims.filter { it.kind == ClaimOutcomeKind.Granted }
-                        val claimState = wallet.account?.claimState
-                        AirdropUiState.Content(
-                            campaigns = campaigns,
-                            highlightedTaskIds = checklist.highlightedTaskIds,
-                            sections = checklist.sections,
-                            selectedFilter = checklist.selectedFilter,
-                            doneCount = checklist.doneCount,
-                            totalCount = checklist.totalCount,
-                            hasWallet = wallet.account != null,
-                            rules = ANTI_ABUSE_RULES,
-                            aiNote = context.aiNote,
-                            aiNoteAt = context.aiNoteAt,
-                            announcements = announcements,
-                            unseenAnnouncementCount = announcements.count { !it.seen },
-                            eligibility =
-                                EligibilityPanel(
-                                    hasWallet = wallet.account != null,
-                                    taskCompletionPercent =
-                                        if (checklist.totalCount == 0) {
-                                            0
-                                        } else {
-                                            checklist.doneCount * 100 / checklist.totalCount
-                                        },
-                                    faucetClaimCount = granted.size,
-                                    grantedFlopTotal = granted.sumOf { it.amountFlop ?: 0L },
-                                    claimCount = claimState?.claimCount ?: granted.size,
-                                    lifetimeGrantedFlop = claimState?.lifetimeGrantedFlop ?: granted.sumOf { it.amountFlop ?: 0L },
-                                    refillEligible = claimState?.refillEligible,
-                                ),
-                            rewardClaims = wallet.claims.take(REWARD_HISTORY_LIMIT),
-                            recentActivity = context.recentActivity.take(ACTIVITY_LIMIT),
-                            refreshing = context.refreshing,
-                            refreshError = context.refreshError,
-                        )
-                    }
+                            checklistFlow,
+                            campaignRepo.campaigns,
+                            announcementsFlow,
+                            activeWalletFlow,
+                            contextFlow,
+                        ) { checklist, campaigns, announcements, wallet, context ->
+                            val granted = wallet.claims.filter { it.kind == ClaimOutcomeKind.Granted }
+                            val claimState = wallet.account?.claimState
+                            AirdropUiState.Content(
+                                campaigns = campaigns,
+                                highlightedTaskIds = checklist.highlightedTaskIds,
+                                sections = checklist.sections,
+                                selectedFilter = checklist.selectedFilter,
+                                doneCount = checklist.doneCount,
+                                totalCount = checklist.totalCount,
+                                hasWallet = wallet.account != null,
+                                rules = ANTI_ABUSE_RULES,
+                                aiNote = context.aiNote,
+                                aiNoteAt = context.aiNoteAt,
+                                announcements = announcements,
+                                unseenAnnouncementCount = announcements.count { !it.seen },
+                                eligibility =
+                                    EligibilityPanel(
+                                        hasWallet = wallet.account != null,
+                                        taskCompletionPercent =
+                                            if (checklist.totalCount == 0) {
+                                                0
+                                            } else {
+                                                checklist.doneCount * 100 / checklist.totalCount
+                                            },
+                                        faucetClaimCount = granted.size,
+                                        grantedFlopTotal = granted.sumOf { it.amountFlop ?: 0L },
+                                        claimCount = claimState?.claimCount ?: granted.size,
+                                        lifetimeGrantedFlop = claimState?.lifetimeGrantedFlop ?: granted.sumOf { it.amountFlop ?: 0L },
+                                        refillEligible = claimState?.refillEligible,
+                                    ),
+                                rewardClaims = wallet.claims.take(REWARD_HISTORY_LIMIT),
+                                recentActivity = context.recentActivity.take(ACTIVITY_LIMIT),
+                                refreshing = context.refreshing,
+                                refreshError = context.refreshError,
+                            )
+                        }
                     content.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AirdropUiState.Loading)
 
