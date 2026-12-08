@@ -154,7 +154,6 @@ class SyncSchedulerTest {
             ClaimReconcileWorker.UNIQUE_NAME,
             FaucetCooldownWorker.UNIQUE_NAME,
             DailyReminderWorker.UNIQUE_NAME,
-            WorkPrefsWorker.UNIQUE_NAME,
         ).forEach { awaitEnqueued(it) }
 
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(BalanceSyncWorker.UNIQUE_NAME))
@@ -164,7 +163,9 @@ class SyncSchedulerTest {
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(ClaimReconcileWorker.UNIQUE_NAME))
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(FaucetCooldownWorker.UNIQUE_NAME))
         assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(DailyReminderWorker.UNIQUE_NAME))
-        assertEquals(listOf(WorkInfo.State.ENQUEUED), activeStatesFor(WorkPrefsWorker.UNIQUE_NAME))
+        // The one-time WorkPrefs pass has its own deterministic test below; its
+        // transient state under the dropped dispatch executor is uncontrolled
+        // (ENQUEUED, RUNNING or already finished), so it is not asserted here.
     }
 
     /** Waits briefly (bounded) for the unique work to become active. */
