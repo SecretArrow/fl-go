@@ -524,8 +524,7 @@ class FaucetRepositoryImplTest {
 
     private suspend fun storedClaimState(): FaucetClaimState = requireNotNull(storedClaimStateOrNull())
 
-    private suspend fun storedClaimStateOrNull(): FaucetClaimState? =
-        walletDao.get(ACCOUNT_ID)?.claimStateJson?.let { json.decodeFromString<FaucetClaimState>(it) }
+    private suspend fun storedClaimStateOrNull(): FaucetClaimState? = walletDao.get(ACCOUNT_ID)?.claimStateJson?.let { json.decodeFromString<FaucetClaimState>(it) }
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
