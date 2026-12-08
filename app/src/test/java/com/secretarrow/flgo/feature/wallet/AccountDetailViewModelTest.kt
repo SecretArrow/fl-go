@@ -27,8 +27,7 @@ class AccountDetailViewModelTest {
     private val walletRepo = FakeWalletRepository()
     private val faucetRepo = FakeFaucetRepository()
 
-    private fun vmFor(id: String): AccountDetailViewModel =
-        AccountDetailViewModel(walletRepo, FakeActivityRepository(), faucetRepo, SavedStateHandle(mapOf("accountId" to id)))
+    private fun vmFor(id: String): AccountDetailViewModel = AccountDetailViewModel(walletRepo, FakeActivityRepository(), faucetRepo, SavedStateHandle(mapOf("accountId" to id)))
 
     @Test
     fun `content shows the account and whether it is active`() =

@@ -365,7 +365,11 @@ class WalletViewModel
         }
 
         private fun formatClock(epochMs: Long): String =
-            Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalTime().format(CLOCK)
+            Instant
+                .ofEpochMilli(epochMs)
+                .atZone(ZoneId.systemDefault())
+                .toLocalTime()
+                .format(CLOCK)
 
         companion object {
             const val WEB_FAUCET_URL = "https://faucet.flop.network"

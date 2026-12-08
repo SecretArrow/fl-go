@@ -215,7 +215,7 @@ class AiRepositoryImplTest {
             assertEquals(AiRole.System, messages.first().role)
             val systemPrompt = messages.first().content
             assertTrue(systemPrompt.contains("You are FL Assistant"))
-            assertTrue(systemPrompt.contains("(Guide updated 2026-12-07)"))
+            assertTrue(systemPrompt.contains("(Guide updated 2026-12-08)"))
             assertTrue(systemPrompt.contains("User progress: 1 of 2 airdrop tasks done."))
             assertEquals(AiRole.User, messages.last().role)
             assertEquals("hello", messages.last().content)
@@ -445,6 +445,5 @@ class AiRepositoryImplTest {
         "tool_calls":[{"id":"$callId","type":"function","function":{"name":"$toolName","arguments":"{}"}}]}}]}
         """.trimIndent()
 
-    private fun assistantTextResponse(content: String): String =
-        """{"model":"test-model","choices":[{"message":{"role":"assistant","content":"$content"}}]}"""
+    private fun assistantTextResponse(content: String): String = """{"model":"test-model","choices":[{"message":{"role":"assistant","content":"$content"}}]}"""
 }

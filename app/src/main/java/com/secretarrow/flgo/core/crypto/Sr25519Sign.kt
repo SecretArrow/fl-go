@@ -60,8 +60,7 @@ internal object Sr25519Sign {
     }
 
     /** `SecretKey::to_public()`: ristretto255(key · B). */
-    fun publicKey(secretKey: SecretKey): ByteArray =
-        Edwards25519.ristrettoEncode(Edwards25519.scalarMult(secretKey.key, Edwards25519.BASE))
+    fun publicKey(secretKey: SecretKey): ByteArray = Edwards25519.ristrettoEncode(Edwards25519.scalarMult(secretKey.key, Edwards25519.BASE))
 
     /** Convenience: mini secret → public key (identical to [Sr25519.publicKeyFromMiniSecret]). */
     fun publicKeyFromMiniSecret(miniSecret: ByteArray): ByteArray = publicKey(expandEd25519(miniSecret))
@@ -101,10 +100,11 @@ internal object Sr25519Sign {
         transcript.appendMessage(LABEL_PROTO_NAME, PROTO_NAME)
         transcript.appendMessage(LABEL_PK, publicKey)
         // witness_scalar("signing", &[nonce]) via the forked transcript RNG
-        val witness = transcript
-            .buildRng()
-            .rekeyWithWitnessBytes(LABEL_NONCES, secretKey.nonce)
-            .finalize(rngBytes)
+        val witness =
+            transcript
+                .buildRng()
+                .rekeyWithWitnessBytes(LABEL_NONCES, secretKey.nonce)
+                .finalize(rngBytes)
         val nonceBytes = ByteArray(64)
         witness.fillBytes(nonceBytes)
         val r = reduceWide(nonceBytes)
@@ -151,7 +151,10 @@ internal object Sr25519Sign {
     }
 
     /** `SigningContext::new(context).bytes(message)` as a fresh merlin transcript. */
-    private fun signingTranscript(context: ByteArray, message: ByteArray): MerlinTranscript {
+    private fun signingTranscript(
+        context: ByteArray,
+        message: ByteArray,
+    ): MerlinTranscript {
         val transcript = MerlinTranscript.new(SIGNING_TRANSCRIPT_LABEL)
         transcript.appendMessage(ByteArray(0), context)
         transcript.appendMessage(LABEL_SIGN_BYTES, message)
@@ -201,7 +204,12 @@ internal object Sr25519Sign {
         val u2 = one.add(ss).mod(Edwards25519.P) // 1 - as² = 1 + s²
         val u2Sqr = u2.multiply(u2).mod(Edwards25519.P)
         // v = ad(1+as²)² - (1-as²)², a = -1
-        val v = D.negate().multiply(u1.multiply(u1).mod(Edwards25519.P)).subtract(u2Sqr).mod(Edwards25519.P)
+        val v =
+            D
+                .negate()
+                .multiply(u1.multiply(u1).mod(Edwards25519.P))
+                .subtract(u2Sqr)
+                .mod(Edwards25519.P)
         val (ok, i) = sqrtRatioI(one, v.multiply(u2Sqr).mod(Edwards25519.P))
         if (!ok) return null
         val dx = i.multiply(u2).mod(Edwards25519.P)
@@ -225,16 +233,35 @@ internal object Sr25519Sign {
     }
 
     /** RFC 9496 sqrt_ratio_i: (was_square, sqrt(u/v)) with the dalek sign convention. */
-    private fun sqrtRatioI(u: BigInteger, v: BigInteger): Pair<Boolean, BigInteger> {
+    private fun sqrtRatioI(
+        u: BigInteger,
+        v: BigInteger,
+    ): Pair<Boolean, BigInteger> {
         val p = Edwards25519.P
-        val v3 = v.multiply(v).mod(p).multiply(v).mod(p)
-        val v7 = v3.multiply(v3).mod(p).multiply(v).mod(p)
-        var r = u
-            .multiply(v3)
-            .mod(p)
-            .multiply(u.multiply(v7).mod(p).modPow(p.subtract(BigInteger.valueOf(5)).divide(BigInteger.valueOf(8)), p))
-            .mod(p)
-        val check = v.multiply(r).mod(p).multiply(r).mod(p)
+        val v3 =
+            v
+                .multiply(v)
+                .mod(p)
+                .multiply(v)
+                .mod(p)
+        val v7 =
+            v3
+                .multiply(v3)
+                .mod(p)
+                .multiply(v)
+                .mod(p)
+        var r =
+            u
+                .multiply(v3)
+                .mod(p)
+                .multiply(u.multiply(v7).mod(p).modPow(p.subtract(BigInteger.valueOf(5)).divide(BigInteger.valueOf(8)), p))
+                .mod(p)
+        val check =
+            v
+                .multiply(r)
+                .mod(p)
+                .multiply(r)
+                .mod(p)
         val correct = check == u.mod(p)
         val flipped = check == p.subtract(u).mod(p)
         val flippedI = check == p.subtract(u).multiply(SQRT_M1).mod(p)

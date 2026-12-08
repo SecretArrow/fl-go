@@ -33,9 +33,9 @@ import com.secretarrow.flgo.core.data.repo.StatsRepository
 import com.secretarrow.flgo.core.data.repo.StatsRepositoryImpl
 import com.secretarrow.flgo.core.data.repo.WalletRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepositoryImpl
+import com.secretarrow.flgo.core.net.FlHttp
 import com.secretarrow.flgo.core.notifications.Notifier
 import com.secretarrow.flgo.core.notifications.SystemNotifier
-import com.secretarrow.flgo.core.net.FlHttp
 import com.secretarrow.flgo.work.FaucetRetrySchedulerImpl
 import dagger.Binds
 import dagger.Module

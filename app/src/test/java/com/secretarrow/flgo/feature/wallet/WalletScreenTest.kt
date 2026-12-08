@@ -146,7 +146,8 @@ class WalletScreenTest {
         waitForText("Review faucet claim")
         composeRule.onNodeWithText("Review faucet claim").assertIsDisplayed()
         assertTrue(
-            composeRule.onAllNodesWithText("1 FLOP starter / 10 FLOP refill", substring = true)
+            composeRule
+                .onAllNodesWithText("1 FLOP starter / 10 FLOP refill", substring = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty(),
         )

@@ -57,8 +57,7 @@ class AirdropViewModelTest {
         airdropRepo.progressFlow.value = mapOf("s1" to TaskState(taskId = "s1", done = true))
     }
 
-    private fun vm(): AirdropViewModel =
-        AirdropViewModel(airdropRepo, campaignRepo, announcementRepo, faucetRepo, walletRepo, activityRepo, newTestDataStore("airdropvm"))
+    private fun vm(): AirdropViewModel = AirdropViewModel(airdropRepo, campaignRepo, announcementRepo, faucetRepo, walletRepo, activityRepo, newTestDataStore("airdropvm"))
 
     @Test
     fun `content groups tasks by category in enum order`() =
@@ -424,6 +423,5 @@ class AirdropViewModelTest {
             assertTrue(error != null && error.contains("offline"))
         }
 
-    private suspend fun content(vm: AirdropViewModel): AirdropUiState.Content =
-        vm.uiState.first { it is AirdropUiState.Content } as AirdropUiState.Content
+    private suspend fun content(vm: AirdropViewModel): AirdropUiState.Content = vm.uiState.first { it is AirdropUiState.Content } as AirdropUiState.Content
 }

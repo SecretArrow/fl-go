@@ -81,15 +81,16 @@ sealed interface AirdropUiState {
         val aiNoteAt: Long? = null,
         val announcements: List<Announcement> = emptyList(),
         val unseenAnnouncementCount: Int = 0,
-        val eligibility: EligibilityPanel = EligibilityPanel(
-            hasWallet = false,
-            taskCompletionPercent = 0,
-            faucetClaimCount = 0,
-            grantedFlopTotal = 0,
-            claimCount = 0,
-            lifetimeGrantedFlop = 0,
-            refillEligible = null,
-        ),
+        val eligibility: EligibilityPanel =
+            EligibilityPanel(
+                hasWallet = false,
+                taskCompletionPercent = 0,
+                faucetClaimCount = 0,
+                grantedFlopTotal = 0,
+                claimCount = 0,
+                lifetimeGrantedFlop = 0,
+                refillEligible = null,
+            ),
         val rewardClaims: List<ClaimRecord> = emptyList(),
         val recentActivity: List<ActivityEventEntity> = emptyList(),
         val refreshing: Boolean = false,
@@ -185,7 +186,8 @@ class AirdropViewModel
                         TaskCategory.entries
                             .filter { category -> selected == null || category == selected }
                             .mapNotNull { category ->
-                                catalog.filter { it.category == category }
+                                catalog
+                                    .filter { it.category == category }
                                     .takeIf { it.isNotEmpty() }
                                     ?.let { tasks ->
                                         AirdropCategorySection(
@@ -220,7 +222,8 @@ class AirdropViewModel
                 if (account == null) {
                     flowOf(ActiveWallet(account = null, claims = emptyList()))
                 } else {
-                    faucetRepo.claimsFor(account.id)
+                    faucetRepo
+                        .claimsFor(account.id)
                         .catch { emit(emptyList()) }
                         .map { claims -> ActiveWallet(account = account, claims = claims) }
                 }
@@ -303,14 +306,14 @@ class AirdropViewModel
         ) {
             pending.value =
                 pending.value +
-                    (
-                        taskId to
-                            TaskState(
-                                taskId = taskId,
-                                done = done,
-                                doneAtEpochMs = if (done) Formatters.epochOfNow() else null,
-                            )
-                    )
+                (
+                    taskId to
+                        TaskState(
+                            taskId = taskId,
+                            done = done,
+                            doneAtEpochMs = if (done) Formatters.epochOfNow() else null,
+                        )
+                )
             viewModelScope.launch {
                 try {
                     airdropRepo.setDone(taskId, done)

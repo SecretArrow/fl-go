@@ -107,7 +107,8 @@ class AiRepositoryImpl
         private val announcementRepo: AnnouncementRepository,
         @ApplicationContext context: Context,
         private val toolClient: AiClient? = null,
-    ) : AiRepository, AssistantToolContext {
+    ) : AiRepository,
+        AssistantToolContext {
         private val appContext = context.applicationContext
         private var cachedGuide: GuideContent? = null
         private var guideLoaded = false

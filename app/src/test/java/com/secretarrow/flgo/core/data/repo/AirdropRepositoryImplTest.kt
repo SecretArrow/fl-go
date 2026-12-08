@@ -33,11 +33,11 @@ class AirdropRepositoryImplTest {
     }
 
     @Test
-    fun `loads all sixteen tasks from the bundled catalog`() =
+    fun `loads all twenty-six tasks from the bundled catalog`() =
         runTest {
             val tasks = repo.tasks.first()
 
-            assertEquals(16, tasks.size)
+            assertEquals(26, tasks.size)
             assertEquals("create-wallet", tasks.first().id)
             assertEquals(TaskCategory.Setup, tasks.first().category)
         }
@@ -45,16 +45,21 @@ class AirdropRepositoryImplTest {
     @Test
     fun `catalog groups tasks into the four known categories`() =
         runTest {
+            val tasks = repo.tasks.first()
             val byCategory =
-                repo.tasks
-                    .first()
+                tasks
                     .groupingBy { it.category }
                     .eachCount()
 
-            assertEquals(5, byCategory[TaskCategory.Setup])
-            assertEquals(4, byCategory[TaskCategory.Daily])
-            assertEquals(4, byCategory[TaskCategory.Advanced])
-            assertEquals(3, byCategory[TaskCategory.Safety])
+            assertEquals(8, byCategory[TaskCategory.Setup])
+            assertEquals(6, byCategory[TaskCategory.Daily])
+            assertEquals(6, byCategory[TaskCategory.Advanced])
+            assertEquals(6, byCategory[TaskCategory.Safety])
+            // Sentinel tasks of the refreshed catalog land in the right buckets.
+            assertEquals(TaskCategory.Setup, tasks.first { it.id == "batch-wallet-setup" }.category)
+            assertEquals(TaskCategory.Daily, tasks.first { it.id == "signed-faucet-claim" }.category)
+            assertEquals(TaskCategory.Advanced, tasks.first { it.id == "track-activation-block" }.category)
+            assertEquals(TaskCategory.Safety, tasks.first { it.id == "review-ip-limits" }.category)
         }
 
     @Test
@@ -100,7 +105,7 @@ class AirdropRepositoryImplTest {
 
             val pairs = repo.taskWithProgress().first()
 
-            assertEquals(16, pairs.size)
+            assertEquals(26, pairs.size)
             val (task, state) = pairs.first { it.first.id == "check-stats" }
             assertEquals(task.id, state.taskId)
             assertTrue(state.done)

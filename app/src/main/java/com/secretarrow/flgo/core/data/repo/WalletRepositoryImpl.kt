@@ -348,8 +348,7 @@ private fun WalletAccountEntity.balanceOrNull(): AccountBalance? {
     return AccountBalance(address = address, freeFlop = free, reservedFlop = reserved, nonce = nonce)
 }
 
-private fun decodeClaimState(raw: String): FaucetClaimState? =
-    runCatching { json.decodeFromString<FaucetClaimState>(raw) }.getOrNull()
+private fun decodeClaimState(raw: String): FaucetClaimState? = runCatching { json.decodeFromString<FaucetClaimState>(raw) }.getOrNull()
 
 private fun countWords(mnemonic: String): Int = mnemonic.trim().split(WHITESPACE).size
 

@@ -548,11 +548,9 @@ class FakeFaucetRepository : FaucetRepository {
     /** accountId -> claim history (set whole lists per account; newest first is applied). */
     val claimsByAccount = MutableStateFlow<Map<String, List<ClaimRecord>>>(emptyMap())
 
-    override fun claimsFor(accountId: String): Flow<List<ClaimRecord>> =
-        claimsByAccount.map { map -> map[accountId].orEmpty().sortedByDescending { it.requestedAtEpochMs } }
+    override fun claimsFor(accountId: String): Flow<List<ClaimRecord>> = claimsByAccount.map { map -> map[accountId].orEmpty().sortedByDescending { it.requestedAtEpochMs } }
 
-    override fun recentClaims(): Flow<List<ClaimRecord>> =
-        claimsByAccount.map { map -> map.values.flatten().sortedByDescending { it.requestedAtEpochMs } }
+    override fun recentClaims(): Flow<List<ClaimRecord>> = claimsByAccount.map { map -> map.values.flatten().sortedByDescending { it.requestedAtEpochMs } }
 
     val reconcileCalls = mutableListOf<Unit>()
     var reconcileResult: Int = 0
@@ -898,6 +896,10 @@ class RecordingNav : com.secretarrow.flgo.nav.Nav {
 
     override fun openImportWallet() {
         opened += "import-wallet"
+    }
+
+    override fun openBatchCreate() {
+        opened += "batch-create"
     }
 
     override fun openAccount(accountId: String) {

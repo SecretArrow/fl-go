@@ -140,7 +140,9 @@ object BackupExporter {
     )
 
     /** Internal carrier for typed validation failures. */
-    private class BackupFormatException(message: String) : Exception(message)
+    private class BackupFormatException(
+        message: String,
+    ) : Exception(message)
 
     /** Container parts of a v2 payload (after the magic check). */
     private class V2Container(

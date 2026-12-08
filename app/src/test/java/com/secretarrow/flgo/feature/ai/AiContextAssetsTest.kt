@@ -18,15 +18,23 @@ class AiContextAssetsTest {
     fun `loadGuide reads the bundled guide asset`() {
         val guide: GuideContent? = AiContext.loadGuide(ApplicationProvider.getApplicationContext())
         assertNotNull(guide)
-        assertEquals("2026-12-07", guide?.updatedAt)
+        assertEquals("2026-12-08", guide?.updatedAt)
     }
 
     @Test
-    fun `bundled guide has five sections with ids and steps`() {
+    fun `bundled guide has seven sections with ids and steps`() {
         val guide = AiContext.loadGuide(ApplicationProvider.getApplicationContext())!!
-        assertEquals(5, guide.sections.size)
+        assertEquals(7, guide.sections.size)
         assertEquals(
-            listOf("about-flop", "how-to-join", "anti-sybil-rules", "snapshot-timeline", "seed-safety-faq"),
+            listOf(
+                "what-is-flop",
+                "testnet-setup",
+                "unscored-phase",
+                "airdrop-structure",
+                "roles",
+                "safety-anti-sybil",
+                "official-links",
+            ),
             guide.sections.map { it.id },
         )
         assertTrue(guide.sections.all { it.intro.isNotBlank() })
@@ -37,9 +45,9 @@ class AiContextAssetsTest {
     fun `bundled guide feeds section titles into the system prompt`() {
         val guide = AiContext.loadGuide(ApplicationProvider.getApplicationContext())!!
         val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, null)
-        assertTrue(prompt.contains("(Guide updated 2026-12-07)"))
-        assertTrue(prompt.contains("- What is the FLOP Network and the genesis airdrop?:"))
-        assertTrue(prompt.contains("- Seed phrase safety FAQ:"))
+        assertTrue(prompt.contains("(Guide updated 2026-12-08)"))
+        assertTrue(prompt.contains("- What is FLOP?:"))
+        assertTrue(prompt.contains("- Safety and anti-sybil rules:"))
         assertTrue(prompt.contains("User progress: 0 of 0 airdrop tasks done."))
     }
 }

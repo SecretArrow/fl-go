@@ -135,6 +135,8 @@ data class FaucetClaimV2Result(
     val amountFlop: Long? = null,
     val txHash: String? = null,
     val transferStatus: String? = null,
+    /** Grant tier reported by the faucet on success (e.g. "anon_agent"). */
+    val tier: String? = null,
     val reason: String? = null,
     val action: String? = null,
     val message: String? = null,

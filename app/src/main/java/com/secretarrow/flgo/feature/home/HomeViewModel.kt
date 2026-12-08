@@ -129,8 +129,7 @@ class HomeViewModel
                         latest = list.take(ANNOUNCEMENT_PREVIEW_COUNT),
                         unseenCount = list.count { !it.seen },
                     )
-                }
-                .onStart { emit(AnnouncementPreview(latest = emptyList(), unseenCount = 0)) }
+                }.onStart { emit(AnnouncementPreview(latest = emptyList(), unseenCount = 0)) }
 
         private val surroundingsFlow: Flow<Surroundings> =
             combine(

@@ -41,8 +41,7 @@ import kotlinx.serialization.json.Json
  */
 @Singleton
 class CampaignRepositoryImpl
-    internal
-    constructor(
+    internal constructor(
         private val loadCampaignsJson: suspend () -> String,
     ) : CampaignRepository {
         /**
@@ -80,7 +79,9 @@ class CampaignRepositoryImpl
         /** Reads + parses the injected JSON source; failures degrade to emptyList. */
         private suspend fun loadAndParse(): List<Campaign> =
             runCatching {
-                json.decodeFromString<CampaignsFile>(loadCampaignsJson()).campaigns
+                json
+                    .decodeFromString<CampaignsFile>(loadCampaignsJson())
+                    .campaigns
                     .filter { it.id.isNotBlank() }
                     .map { it.toCampaign() }
             }.getOrDefault(emptyList())

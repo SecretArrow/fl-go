@@ -73,10 +73,12 @@ private fun Intent.toDeepLinkRoute(): String? = data?.host
 @HiltViewModel
 class MainActivityViewModel
     @Inject
-    constructor(settingsRepo: SettingsRepository) : ViewModel() {
-    val themeMode: StateFlow<ThemeMode> =
-        settingsRepo.settings
-            .map { it.themeMode }
-            .catch { emit(ThemeMode.System) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.System)
-}
+    constructor(
+        settingsRepo: SettingsRepository,
+    ) : ViewModel() {
+        val themeMode: StateFlow<ThemeMode> =
+            settingsRepo.settings
+                .map { it.themeMode }
+                .catch { emit(ThemeMode.System) }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.System)
+    }

@@ -54,16 +54,16 @@ class GuideScreenTest {
         composeRule.onNodeWithText("FLOP field guide").assertIsDisplayed()
         waitForText("Never share your seed phrase")
         composeRule.onNodeWithText("Never share your seed phrase", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Bundled 2026-12-07", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Bundled 2026-12-08", substring = true).assertIsDisplayed()
     }
 
     @Test
     fun guideScreen_expandsTheSecondSectionOnTap() {
         composeRule.setContent { FlTheme { GuideScreen(nav) } }
 
-        waitForText("How to join, step by step")
-        composeRule.onNodeWithText("How to join, step by step").performScrollTo()
-        composeRule.onNodeWithText("How to join, step by step").performClick()
+        waitForText("Testnet setup: wallet, network and faucet")
+        composeRule.onNodeWithText("Testnet setup: wallet, network and faucet").performScrollTo()
+        composeRule.onNodeWithText("Testnet setup: wallet, network and faucet").performClick()
 
         waitForText("Create a testnet wallet")
         assertTrue(
@@ -78,10 +78,10 @@ class GuideScreenTest {
     fun guideScreen_firstSectionStartsExpanded() {
         composeRule.setContent { FlTheme { GuideScreen(nav) } }
 
-        waitForText("What is the FLOP Network and the genesis airdrop?")
+        waitForText("What is FLOP?")
         assertTrue(
             composeRule
-                .onAllNodesWithText("The FLOP Network currently runs as a public testnet", substring = true)
+                .onAllNodesWithText("FLOP is a Substrate Layer-1 blockchain", substring = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty(),
         )

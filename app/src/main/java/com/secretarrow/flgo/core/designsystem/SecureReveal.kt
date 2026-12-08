@@ -193,8 +193,7 @@ private fun HoldToRevealCard(
                             }
                         },
                     )
-                }
-                .padding(horizontal = 20.dp, vertical = 22.dp),
+                }.padding(horizontal = 20.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

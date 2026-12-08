@@ -40,17 +40,17 @@ class GuideViewModelTest {
 
             assertNull(state.error)
             assertNotNull(state.guide)
-            assertEquals("2026-12-07", state.guide?.updatedAt)
+            assertEquals("2026-12-08", state.guide?.updatedAt)
         }
 
     @Test
-    fun `the bundled guide has five sections with content`() =
+    fun `the bundled guide has seven sections with content`() =
         runTest {
             val vm = GuideViewModel(context)
 
             val state = vm.uiState.first { !it.loading }
 
-            assertEquals(5, state.guide?.sections?.size)
+            assertEquals(7, state.guide?.sections?.size)
             assertTrue(state.guide?.sections?.all { it.steps.isNotEmpty() } == true)
         }
 
@@ -63,7 +63,7 @@ class GuideViewModelTest {
             vm.retry()
             val state = vm.uiState.first { !it.loading }
 
-            assertEquals("2026-12-07", state.guide?.updatedAt)
+            assertEquals("2026-12-08", state.guide?.updatedAt)
             assertNull(state.error)
         }
 }

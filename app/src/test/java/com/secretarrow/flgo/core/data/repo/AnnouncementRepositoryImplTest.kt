@@ -196,7 +196,13 @@ class AnnouncementRepositoryImplTest {
                 ),
             )
 
-            assertEquals(AnnouncementSource.DOCS, repo.announcements.first().single().source)
+            assertEquals(
+                AnnouncementSource.DOCS,
+                repo.announcements
+                    .first()
+                    .single()
+                    .source,
+            )
         }
 
     /** Live-shaped /limits snapshot trimmed to the fields faucet events use. */

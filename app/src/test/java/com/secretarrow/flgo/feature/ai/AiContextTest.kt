@@ -58,7 +58,7 @@ class AiContextTest {
                 ),
             )
         val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, null)
-        assertTrue(prompt.contains("(Guide updated 2026-12-07)"))
+        assertTrue(prompt.contains("(Guide updated 2026-12-08)"))
         assertTrue(prompt.contains("- What is the FLOP Network?: FLOP Network is a public testnet."))
         assertTrue(prompt.contains("- How to join: Follow the steps in the app."))
         assertFalse(prompt.contains("This second line must be ignored."))
@@ -167,6 +167,6 @@ class AiContextTest {
             } else {
                 sections.toList()
             }
-        return GuideContent(updatedAt = "2026-12-07", sections = guideSections)
+        return GuideContent(updatedAt = "2026-12-08", sections = guideSections)
     }
 }

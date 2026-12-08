@@ -175,6 +175,7 @@ class FaucetClientV2(
                     amountFlop = amount,
                     txHash = txHash,
                     transferStatus = transferStatus,
+                    tier = obj.str("tier"),
                     message = obj.str("message"),
                     rewardGuidance = obj.str("rewardGuidance"),
                     inferenceSpendUrl = obj.str("inferenceSpendUrl"),

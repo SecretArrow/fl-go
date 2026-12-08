@@ -27,25 +27,37 @@ internal class Strobe128 private constructor(
     }
 
     /** meta-AD: absorb [data] as metadata, optionally continuing the previous operation. */
-    fun metaAd(data: ByteArray, more: Boolean) {
+    fun metaAd(
+        data: ByteArray,
+        more: Boolean,
+    ) {
         beginOp(FLAG_M or FLAG_A, more)
         absorb(data)
     }
 
     /** AD: absorb [data], optionally continuing the previous operation. */
-    fun ad(data: ByteArray, more: Boolean) {
+    fun ad(
+        data: ByteArray,
+        more: Boolean,
+    ) {
         beginOp(FLAG_A, more)
         absorb(data)
     }
 
     /** PRF: squeeze [out] bytes of output, optionally continuing the previous operation. */
-    fun prf(out: ByteArray, more: Boolean) {
+    fun prf(
+        out: ByteArray,
+        more: Boolean,
+    ) {
         beginOp(FLAG_I or FLAG_A or FLAG_C, more)
         squeeze(out)
     }
 
     /** KEY: overwrite the rate buffer with [data], optionally continuing the previous operation. */
-    fun key(data: ByteArray, more: Boolean) {
+    fun key(
+        data: ByteArray,
+        more: Boolean,
+    ) {
         beginOp(FLAG_A or FLAG_C, more)
         overwrite(data)
     }
@@ -92,7 +104,10 @@ internal class Strobe128 private constructor(
         }
     }
 
-    private fun beginOp(flags: Int, more: Boolean) {
+    private fun beginOp(
+        flags: Int,
+        more: Boolean,
+    ) {
         if (more) {
             require(curFlags == flags) { "tried to continue op $curFlags but changed flags to $flags" }
             return

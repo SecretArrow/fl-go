@@ -200,18 +200,19 @@ class AiClient(
         val choice = firstChoice(v)
         val message = choice["message"] as? JsonObject
         val toolCalls =
-            (message?.get("tool_calls") as? JsonArray)?.mapNotNull { element ->
-                val call = element as? JsonObject ?: return@mapNotNull null
-                val function = call.obj("function") ?: return@mapNotNull null
-                val id = call.str("id").orEmpty()
-                val name = function.str("name").orEmpty()
-                if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
-                AiToolCall(
-                    id = id,
-                    name = name,
-                    arguments = function.str("arguments")?.ifBlank { null } ?: "{}",
-                )
-            }.orEmpty()
+            (message?.get("tool_calls") as? JsonArray)
+                ?.mapNotNull { element ->
+                    val call = element as? JsonObject ?: return@mapNotNull null
+                    val function = call.obj("function") ?: return@mapNotNull null
+                    val id = call.str("id").orEmpty()
+                    val name = function.str("name").orEmpty()
+                    if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+                    AiToolCall(
+                        id = id,
+                        name = name,
+                        arguments = function.str("arguments")?.ifBlank { null } ?: "{}",
+                    )
+                }.orEmpty()
         val usage = v["usage"] as? JsonObject
         return AiToolChatResult(
             content = messageContent(message),

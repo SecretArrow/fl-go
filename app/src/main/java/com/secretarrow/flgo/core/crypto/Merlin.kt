@@ -14,14 +14,20 @@ internal class MerlinTranscript private constructor(
     private val strobe: Strobe128,
 ) {
     /** Appends a `label`-tagged message to the transcript (`meta-AD(label ‖ LE32(len)); AD(data)`). */
-    fun appendMessage(label: ByteArray, message: ByteArray) {
+    fun appendMessage(
+        label: ByteArray,
+        message: ByteArray,
+    ) {
         strobe.metaAd(label, false)
         strobe.metaAd(leU32(message.size), true)
         strobe.ad(message, false)
     }
 
     /** Fills [dest] with challenge bytes (`meta-AD(label ‖ LE32(len)); PRF`). */
-    fun challengeBytes(label: ByteArray, dest: ByteArray) {
+    fun challengeBytes(
+        label: ByteArray,
+        dest: ByteArray,
+    ) {
         strobe.metaAd(label, false)
         strobe.metaAd(leU32(dest.size), true)
         strobe.prf(dest, false)
@@ -41,7 +47,10 @@ internal class MerlinTranscript private constructor(
         private val strobe: Strobe128,
     ) {
         /** Rekeys the forked state with witness bytes (`meta-AD(label ‖ LE32(len)); KEY(witness)`). */
-        fun rekeyWithWitnessBytes(label: ByteArray, witness: ByteArray): MerlinRngBuilder {
+        fun rekeyWithWitnessBytes(
+            label: ByteArray,
+            witness: ByteArray,
+        ): MerlinRngBuilder {
             strobe.metaAd(label, false)
             strobe.metaAd(leU32(witness.size), true)
             strobe.key(witness, false)
@@ -80,11 +89,12 @@ internal class MerlinTranscript private constructor(
         }
 
         /** Little-endian u32 length encoding, as merlin's `encode_usize_as_u32`. */
-        internal fun leU32(value: Int): ByteArray = byteArrayOf(
-            (value and 0xFF).toByte(),
-            ((value ushr 8) and 0xFF).toByte(),
-            ((value ushr 16) and 0xFF).toByte(),
-            ((value ushr 24) and 0xFF).toByte(),
-        )
+        internal fun leU32(value: Int): ByteArray =
+            byteArrayOf(
+                (value and 0xFF).toByte(),
+                ((value ushr 8) and 0xFF).toByte(),
+                ((value ushr 16) and 0xFF).toByte(),
+                ((value ushr 24) and 0xFF).toByte(),
+            )
     }
 }

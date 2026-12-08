@@ -366,7 +366,10 @@ private fun SectionTitle(
 }
 
 @Composable
-private fun FlCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun FlCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     Column(
         modifier =
             modifier
@@ -984,8 +987,7 @@ private fun TaskCard(
                     1.dp,
                     if (highlighted) borderColor.copy(alpha = 0.8f) else borderColor,
                     RoundedCornerShape(18.dp),
-                )
-                .padding(14.dp),
+                ).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {

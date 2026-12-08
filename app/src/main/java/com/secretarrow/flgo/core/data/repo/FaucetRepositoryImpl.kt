@@ -88,6 +88,11 @@ class FaucetRepositoryImpl
          */
         override suspend fun claimEligibility(accountId: String): ClaimEligibility =
             withContext(Dispatchers.IO) {
+                // Background callers (FaucetReadyWorker) may run before any
+                // status fetch in this process — hydrate the snapshot once.
+                if (statusFlow.value == null) {
+                    runCatching { refreshStatus() }
+                }
                 val account = walletRepository.getAccount(accountId)
                 account?.let { eligibility(it, statusFlow.value) }
                     ?: ClaimEligibility(
@@ -118,7 +123,15 @@ class FaucetRepositoryImpl
                     if (chain.network != NETWORK_TESTNET || !chain.genesisHash.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)) {
                         throw FlCoreException("Faucet chain identity mismatch")
                     }
-                    val eligibility = eligibility(account, statusFlow.value)
+                    val eligibility =
+                        run {
+                            // Same hydration rule as claimEligibility: the one-time
+                            // ready-check may be the first faucet call of a process.
+                            if (statusFlow.value == null) {
+                                runCatching { refreshStatus() }
+                            }
+                            eligibility(account, statusFlow.value)
+                        }
                     if (!eligibility.eligible) {
                         refusedLocally(account, eligibility.reason)
                     } else {
@@ -137,7 +150,7 @@ class FaucetRepositoryImpl
                             accountId = accountId,
                             address = account.address,
                             kind = ActivityKinds.FAUCET_CLAIM,
-                            detail = activityDetail(result),
+                            detail = activityDetail(result, result.tier),
                             freeFlop = null,
                             nonce = null,
                         )
@@ -150,11 +163,9 @@ class FaucetRepositoryImpl
                 }
             }
 
-        override fun claimsFor(accountId: String): Flow<List<ClaimRecord>> =
-            claimDao.observeForAccount(accountId).map { rows -> rows.map { it.toRecord() } }
+        override fun claimsFor(accountId: String): Flow<List<ClaimRecord>> = claimDao.observeForAccount(accountId).map { rows -> rows.map { it.toRecord() } }
 
-        override fun recentClaims(): Flow<List<ClaimRecord>> =
-            claimDao.observeAll().map { rows -> rows.map { it.toRecord() } }
+        override fun recentClaims(): Flow<List<ClaimRecord>> = claimDao.observeAll().map { rows -> rows.map { it.toRecord() } }
 
         /**
          * Closes ambiguous claims by repeating the SAME address + nonce +
@@ -255,11 +266,9 @@ class FaucetRepositoryImpl
         }
 
         /** The wallet row's cached claim state; corrupt JSON degrades to "unknown". */
-        private suspend fun claimStateOf(accountId: String): FaucetClaimState? =
-            decodeClaimState(walletDao.get(accountId)?.claimStateJson)
+        private suspend fun claimStateOf(accountId: String): FaucetClaimState? = decodeClaimState(walletDao.get(accountId)?.claimStateJson)
 
-        private fun decodeClaimState(raw: String?): FaucetClaimState? =
-            raw?.let { runCatching { json.decodeFromString<FaucetClaimState>(it) }.getOrNull() }
+        private fun decodeClaimState(raw: String?): FaucetClaimState? = raw?.let { runCatching { json.decodeFromString<FaucetClaimState>(it) }.getOrNull() }
 
         // ------------------------------------------------------------------
         // Claim outcome bookkeeping
@@ -389,9 +398,7 @@ class FaucetRepositoryImpl
         /**
          * Human activity-log detail for one POST outcome. The live success
          * payload also carries a `tier` (e.g. "anon_agent") which is appended
-         * when the typed result exposes one — `FaucetClaimV2Result` does not
-         * carry the tier yet, so it stays null until the integrator adds the
-         * field (see the module-B report).
+         * when present.
          */
         private fun activityDetail(
             result: FaucetClaimV2Result,

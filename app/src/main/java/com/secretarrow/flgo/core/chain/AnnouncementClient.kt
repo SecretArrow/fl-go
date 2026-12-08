@@ -67,8 +67,7 @@ open class AnnouncementClient(
                     url = url.trim(),
                     description = description.trim(),
                 )
-            }
-            .filter { it.title.isNotEmpty() && it.url.isNotEmpty() }
+            }.filter { it.title.isNotEmpty() && it.url.isNotEmpty() }
             .toList()
 
     /**

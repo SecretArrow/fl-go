@@ -78,76 +78,80 @@ class BackupExporterTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `v2 export round-trips every wallet with its mnemonic`() = runTest {
-        val repo = FakeWalletRepository()
-        repo.accountsFlow.value =
-            listOf(
-                testAccount(id = "a1", name = "Alpha", address = "5Galpha"),
-                testAccount(id = "a2", name = "Beta", address = "5Gbeta"),
-            )
-        repo.seeds["a1"] = TEST_MNEMONIC_12
-        repo.seeds["a2"] = ALTERNATE_MNEMONIC
+    fun `v2 export round-trips every wallet with its mnemonic`() =
+        runTest {
+            val repo = FakeWalletRepository()
+            repo.accountsFlow.value =
+                listOf(
+                    testAccount(id = "a1", name = "Alpha", address = "5Galpha"),
+                    testAccount(id = "a2", name = "Beta", address = "5Gbeta"),
+                )
+            repo.seeds["a1"] = TEST_MNEMONIC_12
+            repo.seeds["a2"] = ALTERNATE_MNEMONIC
 
-        val payload = BackupExporter.export(repo, "correct horse battery")
+            val payload = BackupExporter.export(repo, "correct horse battery")
 
-        // Container shape: FLBK2 magic up front; neither phrase in the clear.
-        assertEquals("FLBK2", String(payload, 0, 5, Charsets.US_ASCII))
-        assertFalse(String(payload, Charsets.US_ASCII).contains("legal"))
-        // Every stored wallet was revealed exactly once, in account order.
-        assertEquals(listOf("a1", "a2"), repo.revealMnemonicCalls)
+            // Container shape: FLBK2 magic up front; neither phrase in the clear.
+            assertEquals("FLBK2", String(payload, 0, 5, Charsets.US_ASCII))
+            assertFalse(String(payload, Charsets.US_ASCII).contains("legal"))
+            // Every stored wallet was revealed exactly once, in account order.
+            assertEquals(listOf("a1", "a2"), repo.revealMnemonicCalls)
 
-        val result = BackupExporter.`import`(payload, "correct horse battery")
-        assertNull(result.error)
-        assertEquals(0, result.skippedDuplicates)
-        assertEquals(listOf("Alpha", "Beta"), result.imported.map { it.name })
-        assertEquals(listOf("5Galpha", "5Gbeta"), result.imported.map { it.address })
-        assertEquals(listOf(TEST_MNEMONIC_12, ALTERNATE_MNEMONIC), result.imported.map { it.mnemonic })
-        assertTrue(result.imported.all { it.mnemonicWordCount == 12 })
-    }
-
-    @Test
-    fun `v2 each export uses a fresh salt and iv`() = runTest {
-        val repo = FakeWalletRepository()
-        repo.accountsFlow.value = listOf(testAccount(id = "a1", address = "5Galpha"))
-        repo.seeds["a1"] = TEST_MNEMONIC_12
-
-        val first = BackupExporter.export(repo, "pw")
-        val second = BackupExporter.export(repo, "pw")
-
-        assertFalse(first.copyOfRange(5, 21).contentEquals(second.copyOfRange(5, 21)))
-        assertFalse(first.copyOfRange(21, 33).contentEquals(second.copyOfRange(21, 33)))
-    }
+            val result = BackupExporter.`import`(payload, "correct horse battery")
+            assertNull(result.error)
+            assertEquals(0, result.skippedDuplicates)
+            assertEquals(listOf("Alpha", "Beta"), result.imported.map { it.name })
+            assertEquals(listOf("5Galpha", "5Gbeta"), result.imported.map { it.address })
+            assertEquals(listOf(TEST_MNEMONIC_12, ALTERNATE_MNEMONIC), result.imported.map { it.mnemonic })
+            assertTrue(result.imported.all { it.mnemonicWordCount == 12 })
+        }
 
     @Test
-    fun `v2 wrong passphrase returns a typed error and nothing else`() = runTest {
-        val repo = FakeWalletRepository()
-        repo.accountsFlow.value = listOf(testAccount(id = "a1", address = "5Galpha"))
-        repo.seeds["a1"] = TEST_MNEMONIC_12
-        val payload = BackupExporter.export(repo, "right")
+    fun `v2 each export uses a fresh salt and iv`() =
+        runTest {
+            val repo = FakeWalletRepository()
+            repo.accountsFlow.value = listOf(testAccount(id = "a1", address = "5Galpha"))
+            repo.seeds["a1"] = TEST_MNEMONIC_12
 
-        val result = BackupExporter.`import`(payload, "wrong")
+            val first = BackupExporter.export(repo, "pw")
+            val second = BackupExporter.export(repo, "pw")
 
-        assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.error)
-        assertTrue(result.imported.isEmpty())
-        assertEquals(0, result.skippedDuplicates)
-    }
+            assertFalse(first.copyOfRange(5, 21).contentEquals(second.copyOfRange(5, 21)))
+            assertFalse(first.copyOfRange(21, 33).contentEquals(second.copyOfRange(21, 33)))
+        }
 
     @Test
-    fun `v2 tampered payload fails with a typed error`() = runTest {
-        val repo = FakeWalletRepository()
-        repo.accountsFlow.value = listOf(testAccount(id = "a1", address = "5Galpha"))
-        repo.seeds["a1"] = TEST_MNEMONIC_12
-        val payload = BackupExporter.export(repo, "right")
-        val tampered =
-            payload.copyOf().also { bytes ->
-                bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0x5A).toByte()
-            }
+    fun `v2 wrong passphrase returns a typed error and nothing else`() =
+        runTest {
+            val repo = FakeWalletRepository()
+            repo.accountsFlow.value = listOf(testAccount(id = "a1", address = "5Galpha"))
+            repo.seeds["a1"] = TEST_MNEMONIC_12
+            val payload = BackupExporter.export(repo, "right")
 
-        val result = BackupExporter.`import`(tampered, "right")
+            val result = BackupExporter.`import`(payload, "wrong")
 
-        assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.error)
-        assertTrue(result.imported.isEmpty())
-    }
+            assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.error)
+            assertTrue(result.imported.isEmpty())
+            assertEquals(0, result.skippedDuplicates)
+        }
+
+    @Test
+    fun `v2 tampered payload fails with a typed error`() =
+        runTest {
+            val repo = FakeWalletRepository()
+            repo.accountsFlow.value = listOf(testAccount(id = "a1", address = "5Galpha"))
+            repo.seeds["a1"] = TEST_MNEMONIC_12
+            val payload = BackupExporter.export(repo, "right")
+            val tampered =
+                payload.copyOf().also { bytes ->
+                    bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0x5A).toByte()
+                }
+
+            val result = BackupExporter.`import`(tampered, "right")
+
+            assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.error)
+            assertTrue(result.imported.isEmpty())
+        }
 
     @Test
     fun `v2 foreign or truncated payloads are rejected with typed errors`() {
@@ -163,55 +167,58 @@ class BackupExporterTest {
     }
 
     @Test
-    fun `v2 import counts duplicate addresses inside the backup as skipped`() = runTest {
-        val repo = FakeWalletRepository()
-        repo.accountsFlow.value =
-            listOf(
-                testAccount(id = "a1", name = "Alpha", address = "5Gdup"),
-                testAccount(id = "a2", name = "Copy", address = "5Gdup"),
-                testAccount(id = "a3", name = "Gamma", address = "5Gother"),
-            )
-        repo.seeds["a1"] = TEST_MNEMONIC_12
-        repo.seeds["a2"] = ALTERNATE_MNEMONIC
-        repo.seeds["a3"] = TEST_MNEMONIC_12
-        val payload = BackupExporter.export(repo, "pw")
+    fun `v2 import counts duplicate addresses inside the backup as skipped`() =
+        runTest {
+            val repo = FakeWalletRepository()
+            repo.accountsFlow.value =
+                listOf(
+                    testAccount(id = "a1", name = "Alpha", address = "5Gdup"),
+                    testAccount(id = "a2", name = "Copy", address = "5Gdup"),
+                    testAccount(id = "a3", name = "Gamma", address = "5Gother"),
+                )
+            repo.seeds["a1"] = TEST_MNEMONIC_12
+            repo.seeds["a2"] = ALTERNATE_MNEMONIC
+            repo.seeds["a3"] = TEST_MNEMONIC_12
+            val payload = BackupExporter.export(repo, "pw")
 
-        val result = BackupExporter.`import`(payload, "pw")
+            val result = BackupExporter.`import`(payload, "pw")
 
-        assertNull(result.error)
-        assertEquals(1, result.skippedDuplicates)
-        assertEquals(listOf("Alpha", "Gamma"), result.imported.map { it.name })
-    }
-
-    @Test
-    fun `v2 import skips wallets that already exist on the device`() = runTest {
-        val repo = FakeWalletRepository()
-        repo.accountsFlow.value =
-            listOf(
-                testAccount(id = "a1", name = "Alpha", address = "5Galpha"),
-                testAccount(id = "a2", name = "Beta", address = "5Gbeta"),
-            )
-        repo.seeds["a1"] = TEST_MNEMONIC_12
-        repo.seeds["a2"] = ALTERNATE_MNEMONIC
-        val payload = BackupExporter.export(repo, "pw")
-
-        val result = BackupExporter.`import`(payload, "pw", knownAddresses = setOf("5Galpha"))
-
-        assertNull(result.error)
-        assertEquals(1, result.skippedDuplicates)
-        assertEquals(listOf("Beta"), result.imported.map { it.name })
-    }
+            assertNull(result.error)
+            assertEquals(1, result.skippedDuplicates)
+            assertEquals(listOf("Alpha", "Gamma"), result.imported.map { it.name })
+        }
 
     @Test
-    fun `v2 export of an empty wallet list is still a valid backup`() = runTest {
-        val payload = BackupExporter.export(FakeWalletRepository(), "pw")
+    fun `v2 import skips wallets that already exist on the device`() =
+        runTest {
+            val repo = FakeWalletRepository()
+            repo.accountsFlow.value =
+                listOf(
+                    testAccount(id = "a1", name = "Alpha", address = "5Galpha"),
+                    testAccount(id = "a2", name = "Beta", address = "5Gbeta"),
+                )
+            repo.seeds["a1"] = TEST_MNEMONIC_12
+            repo.seeds["a2"] = ALTERNATE_MNEMONIC
+            val payload = BackupExporter.export(repo, "pw")
 
-        val result = BackupExporter.`import`(payload, "pw")
+            val result = BackupExporter.`import`(payload, "pw", knownAddresses = setOf("5Galpha"))
 
-        assertNull(result.error)
-        assertTrue(result.imported.isEmpty())
-        assertEquals(0, result.skippedDuplicates)
-    }
+            assertNull(result.error)
+            assertEquals(1, result.skippedDuplicates)
+            assertEquals(listOf("Beta"), result.imported.map { it.name })
+        }
+
+    @Test
+    fun `v2 export of an empty wallet list is still a valid backup`() =
+        runTest {
+            val payload = BackupExporter.export(FakeWalletRepository(), "pw")
+
+            val result = BackupExporter.`import`(payload, "pw")
+
+            assertNull(result.error)
+            assertTrue(result.imported.isEmpty())
+            assertEquals(0, result.skippedDuplicates)
+        }
 
     @Test
     fun `v2 import checks the version field`() {

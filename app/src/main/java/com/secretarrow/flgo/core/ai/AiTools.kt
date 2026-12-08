@@ -295,7 +295,9 @@ interface AssistantToolContext {
  * failures become `{"error": …}` objects the model can react to; nothing here
  * ever throws (except cancellation).
  */
-class ToolExecutor(private val context: AssistantToolContext) {
+class ToolExecutor(
+    private val context: AssistantToolContext,
+) {
     /** Runs one tool call and returns its JSON result (or JSON error object). */
     suspend fun execute(
         name: String,

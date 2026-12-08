@@ -212,6 +212,7 @@ class WalletRepositoryImplTest {
     fun `refreshBalance records nonce and balance changes in the activity log`() =
         runTest {
             val account = repo.createWallet("Main", 12)
+
             suspend fun balanceEvents() =
                 activityDao.observeRecent().first().filter {
                     it.kind in setOf(ActivityKinds.BALANCE_CHANGED, ActivityKinds.NONCE_CHANGED)

@@ -135,7 +135,12 @@ class CampaignRepositoryImplTest {
     @Test
     fun `checklist task ids reference the bundled tasks.json catalog`() =
         runTest {
-            val taskIds = AirdropRepositoryImpl(context, FakeTaskStateDao()).tasks.first().map { it.id }.toSet()
+            val taskIds =
+                AirdropRepositoryImpl(context, FakeTaskStateDao())
+                    .tasks
+                    .first()
+                    .map { it.id }
+                    .toSet()
             val campaigns = repo.campaigns.first()
 
             assertTrue(campaigns.flatMap { it.checklistTaskIds }.all { it in taskIds })

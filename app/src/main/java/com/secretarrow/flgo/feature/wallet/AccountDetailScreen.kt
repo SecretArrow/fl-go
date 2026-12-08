@@ -56,8 +56,8 @@ import com.secretarrow.flgo.core.designsystem.InlineBanner
 import com.secretarrow.flgo.core.designsystem.LoadingState
 import com.secretarrow.flgo.core.designsystem.MonoFamily
 import com.secretarrow.flgo.core.designsystem.QrCode
-import com.secretarrow.flgo.core.designsystem.SecureReveal
 import com.secretarrow.flgo.core.designsystem.SectionHeader
+import com.secretarrow.flgo.core.designsystem.SecureReveal
 import com.secretarrow.flgo.core.designsystem.StatCard
 import com.secretarrow.flgo.core.util.BackupExporter
 import com.secretarrow.flgo.core.util.Formatters

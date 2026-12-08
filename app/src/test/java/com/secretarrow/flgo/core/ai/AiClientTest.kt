@@ -272,8 +272,7 @@ class AiClientTest {
                     {"model":"test-model","choices":[{"message":{"role":"assistant","content":null,
                     "tool_calls":[{"id":"call-1","type":"function","function":{"name":"get_faucet_status","arguments":"{}"}}]}}]}
                     """.trimIndent(),
-                )
-                .build(),
+                ).build(),
         )
         try {
             val client = AiClient(FlHttp())
