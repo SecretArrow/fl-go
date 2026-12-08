@@ -19,22 +19,21 @@ import org.junit.runner.RunWith
 class MainActivityScenarioTest {
     @Test
     fun launch_showsBottomNavAirdropLabel() {
+        // Pre-grant POST_NOTIFICATIONS so the deferred first-run permission
+        // request (3 s after the first frame) never opens a system dialog over
+        // the content this smoke test inspects. Locale-independent and
+        // deterministic; on real devices the dialog still appears.
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("pm grant com.secretarrow.flgo android.permission.POST_NOTIFICATIONS")
+        }
+
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertEquals("com.secretarrow.flgo", activity.packageName)
             }
 
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            // The app asks for POST_NOTIFICATIONS a moment after the first
-            // frame ("Allow FL Toolkit to send you notifications?"). If that
-            // exact system dialog is up, accept it so the app content becomes
-            // the active window again. Tolerant: the smoke test must not fail
-            // on the cosmetic permission step.
-            runCatching {
-                if (device.findObject(UiSelector().textContains("to send you notifications")).waitForExists(6_000)) {
-                    device.findObject(UiSelector().text("Allow")).click()
-                }
-            }
             val airdropLabel = device.findObject(UiSelector().text("Airdrop"))
             assertTrue(
                 "Bottom-nav label 'Airdrop' from nav/FlNav.kt should be displayed after launch",
