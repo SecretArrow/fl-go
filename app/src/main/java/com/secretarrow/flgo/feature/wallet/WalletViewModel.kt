@@ -40,8 +40,14 @@ import kotlinx.coroutines.launch
 sealed interface ClaimFlowUi {
     data object Idle : ClaimFlowUi
 
-    /** Pre-claim review: address, expected grant and the current cooldown state. */
+    /**
+     * Pre-claim review: address, expected grant and the current cooldown state.
+     * [accountId] pins the reviewed wallet — [WalletViewModel.confirmClaim]
+     * aborts when the active wallet no longer matches (wallet rows stay
+     * tappable while the review card is open).
+     */
     data class Review(
+        val accountId: String,
         val address: String,
         val expectedGrant: String,
         val expectedForWallet: String,
@@ -164,20 +170,37 @@ class WalletViewModel
             live.update { it.copy(refreshing = true) }
             viewModelScope.launch {
                 var offline = false
-                val active = walletRepo.activeAccount.first()
-                if (active != null) {
-                    runCatching { walletRepo.refreshBalance(active.id) }.onFailure { offline = true }
+                try {
+                    val active = walletRepo.activeAccount.first()
+                    if (active != null) {
+                        runCatching { walletRepo.refreshBalance(active.id) }.onFailure { offline = true }
+                    }
+                    val refreshed = runCatching { faucetRepo.refreshStatus() }.getOrNull()
+                    if (refreshed == null) offline = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A DataStore/Room read failure must degrade to the offline
+                    // banner, never crash the app or leave refreshing stuck on.
+                    offline = true
+                } finally {
+                    live.update { it.copy(refreshing = false, offline = offline) }
                 }
-                val refreshed = runCatching { faucetRepo.refreshStatus() }.getOrNull()
-                if (refreshed == null) offline = true
-                live.update { it.copy(refreshing = false, offline = offline) }
             }
         }
 
         /** Opens the pre-claim review for the active wallet; nothing is signed yet. */
         fun beginClaim() {
             viewModelScope.launch {
-                val active = walletRepo.activeAccount.first()
+                val active =
+                    try {
+                        walletRepo.activeAccount.first()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        live.update { it.copy(actionError = "Could not read your wallets: ${e.message ?: "unknown error"}.") }
+                        return@launch
+                    }
                 if (active == null) {
                     live.update {
                         it.copy(claim = ClaimFlowUi.Failed("Create or import a wallet before claiming from the faucet."))
@@ -192,6 +215,7 @@ class WalletViewModel
                     it.copy(
                         claim =
                             ClaimFlowUi.Review(
+                                accountId = active.id,
                                 address = active.address,
                                 expectedGrant = describeExpectedGrant(faucetRepo.status.value),
                                 expectedForWallet = describeExpectedForWallet(eligibility),
@@ -203,14 +227,30 @@ class WalletViewModel
             }
         }
 
-        /** Executes the signed claim for the active wallet — always a user action here. */
+        /** Executes the signed claim for the reviewed wallet — always a user action here. */
         fun confirmClaim() {
-            if (live.value.claim !is ClaimFlowUi.Review) return
+            val review = live.value.claim as? ClaimFlowUi.Review ?: return
             viewModelScope.launch {
-                val active = walletRepo.activeAccount.first()
+                val active =
+                    try {
+                        walletRepo.activeAccount.first()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        live.update { it.copy(actionError = "Could not read your wallets: ${e.message ?: "unknown error"}.") }
+                        return@launch
+                    }
                 if (active == null) {
                     live.update {
                         it.copy(claim = ClaimFlowUi.Failed("Create or import a wallet before claiming from the faucet."))
+                    }
+                    return@launch
+                }
+                if (active.id != review.accountId) {
+                    // Wallet rows stay tappable while the review card is open —
+                    // never claim for a wallet the user did not just review.
+                    live.update {
+                        it.copy(claim = ClaimFlowUi.Failed("The active wallet changed — review the claim again."))
                     }
                     return@launch
                 }

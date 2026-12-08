@@ -1,7 +1,9 @@
 package com.secretarrow.flgo.feature.ai
 
 import com.secretarrow.flgo.core.data.model.AiMessage
+import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiRole
+import com.secretarrow.flgo.core.data.model.ChatSession
 import com.secretarrow.flgo.core.data.model.TaskState
 import com.secretarrow.flgo.testing.FakeAiRepository
 import com.secretarrow.flgo.testing.FakeAirdropRepository
@@ -13,6 +15,10 @@ import com.secretarrow.flgo.testing.testAiProviderConfig
 import com.secretarrow.flgo.testing.testBalance
 import com.secretarrow.flgo.testing.testTask
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -160,6 +166,87 @@ class AiChatViewModelTest {
         }
 
     @Test
+    fun `a double tap sends only one message`() =
+        runTest {
+            aiRepo.activeConfigFlow.value = testAiProviderConfig(id = "cfg-1")
+            val vm = AiChatViewModel(aiRepo, walletRepo, airdropRepo, bridge)
+
+            advanceUntilIdle()
+            vm.send("hello")
+            vm.send("hello again") // still in flight: the synchronous guard blocks it
+            advanceUntilIdle()
+
+            assertEquals(listOf("hello"), aiRepo.sendCalls.map { it.second })
+            assertFalse(vm.uiState.value.sending)
+        }
+
+    @Test
+    fun `stop cancels the in-flight generation and keeps the user message`() =
+        runTest {
+            aiRepo.activeConfigFlow.value = testAiProviderConfig(id = "cfg-1")
+            val gate = CompletableDeferred<Unit>()
+            val gatedRepo = GatedSendAiRepository(aiRepo, gate)
+            aiRepo.sessionsFlow.value =
+                listOf(
+                    ChatSession(
+                        id = "s-a",
+                        title = "A",
+                        createdAt = 0L,
+                    ),
+                )
+            val vm = AiChatViewModel(gatedRepo, walletRepo, airdropRepo, bridge)
+
+            advanceUntilIdle()
+            vm.send("hello")
+            advanceUntilIdle()
+
+            // The user turn is visible while the generation is still in flight.
+            assertTrue(vm.uiState.value.sending)
+            assertEquals(listOf(AiRole.User), vm.uiState.value.messages.map { it.role })
+
+            vm.stopGeneration()
+
+            assertFalse(vm.uiState.value.sending)
+            assertEquals("Generation stopped.", vm.uiState.value.error)
+            assertEquals(listOf(AiRole.User), vm.uiState.value.messages.map { it.role })
+
+            // Release the gate: the cancelled coroutine unwinds without extra state.
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf(AiRole.User), vm.uiState.value.messages.map { it.role })
+            assertTrue(aiRepo.sessionsFlow.value.single().messages.isEmpty())
+        }
+
+    @Test
+    fun `stop without an in-flight send does not change the state`() =
+        runTest {
+            val vm = AiChatViewModel(aiRepo, walletRepo, airdropRepo, bridge)
+
+            advanceUntilIdle()
+            vm.stopGeneration()
+
+            assertFalse(vm.uiState.value.sending)
+            assertNull(vm.uiState.value.error)
+        }
+
+    @Test
+    fun `a provider config fixed after a failed read is picked up again`() =
+        runTest {
+            aiRepo.activeConfigFlow.value = testAiProviderConfig(id = "cfg-1", model = "fixed-model")
+            bridge.aiModelsResult = listOf("model-a")
+            val vm = AiChatViewModel(FlakyConfigAiRepository(aiRepo, 2), walletRepo, airdropRepo, bridge)
+
+            advanceUntilIdle()
+
+            // retryWhen resubscribed after the capped backoff and observed the fix
+            // (the old catch-terminated collector stayed providerReady = false forever).
+            assertTrue(vm.uiState.value.providerReady)
+            assertEquals("fixed-model", vm.uiState.value.selectedModel)
+            assertNull(vm.uiState.value.connectionWarning)
+        }
+
+    @Test
     fun `selectSession switches the visible messages`() =
         runTest {
             val sessionA =
@@ -231,5 +318,34 @@ class AiChatViewModelTest {
 
             assertEquals("new-model", vm.uiState.value.selectedModel)
             assertEquals(listOf("new-model"), aiRepo.saveConfigCalls.map { it.model })
+        }
+}
+
+/** AiRepository decorator whose send blocks on [gate] until it is completed. */
+private class GatedSendAiRepository(
+    private val inner: FakeAiRepository,
+    private val gate: CompletableDeferred<Unit>,
+) : AiRepository by inner {
+    override suspend fun send(
+        sessionId: String,
+        userMessage: String,
+    ): ChatSession {
+        gate.await()
+        return inner.send(sessionId, userMessage)
+    }
+}
+
+/** AiRepository decorator whose activeConfig flow fails [failuresBeforeSuccess] times. */
+private class FlakyConfigAiRepository(
+    private val inner: FakeAiRepository,
+    private var failuresBeforeSuccess: Int,
+) : AiRepository by inner {
+    override val activeConfig: Flow<AiProviderConfig?> =
+        flow {
+            if (failuresBeforeSuccess > 0) {
+                failuresBeforeSuccess--
+                throw IllegalStateException("Stored AI API key could not be decrypted. Re-enter it in Settings.")
+            }
+            emitAll(inner.activeConfig)
         }
 }

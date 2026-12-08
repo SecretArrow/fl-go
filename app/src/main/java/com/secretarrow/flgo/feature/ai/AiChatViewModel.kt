@@ -12,12 +12,16 @@ import com.secretarrow.flgo.core.data.repo.WalletRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -46,6 +50,9 @@ class AiChatViewModel
         private val _uiState = MutableStateFlow(UiState())
         val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
+        /** In-flight send job; cancelled by [stopGeneration]. */
+        private var sendJob: Job? = null
+
         init {
             viewModelScope.launch {
                 aiRepo.sessions.collect { list ->
@@ -64,15 +71,21 @@ class AiChatViewModel
                 }
             }
             viewModelScope.launch {
-                aiRepo.activeConfig
-                    .catch {
+                // Re-wrap the upstream so a failure (e.g. one unreadable stored
+                // key) does not terminate the collector permanently: with
+                // retryWhen the flow resubscribes after a capped backoff and a
+                // key fixed later in Settings is picked up without an app restart.
+                flow { emitAll(aiRepo.activeConfig) }
+                    .retryWhen { cause, attempt ->
                         _uiState.update {
                             it.copy(
                                 providerReady = false,
-                                connectionWarning = "Stored AI API key could not be decrypted. Re-enter it in Settings.",
+                                connectionWarning =
+                                    cause.message ?: "AI provider configuration could not be read. Fix it in Settings.",
                             )
                         }
-                        emit(null)
+                        delay(retryBackoffMillis(attempt))
+                        true
                     }.collect { config ->
                         _uiState.update {
                             it.copy(
@@ -107,23 +120,49 @@ class AiChatViewModel
             val trimmed = text.trim()
             val current = _uiState.value
             if (trimmed.isEmpty() || current.sending || !current.providerReady) return
-            viewModelScope.launch {
-                _uiState.update { it.copy(sending = true, error = null) }
-                try {
-                    val sessionId = current.activeSessionId ?: aiRepo.newSession().id
-                    aiRepo.send(sessionId, trimmed)
-                    _uiState.update { it.copy(sending = false) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            sending = false,
-                            error =
-                                "Message failed: ${e.message ?: "unknown error"}. " +
-                                    "Check your connection and API key, then try again.",
-                        )
+            // The guard is set synchronously so a double-tap cannot launch a
+            // second concurrent send while the first coroutine is still starting.
+            _uiState.update { it.copy(sending = true, error = null) }
+            sendJob =
+                viewModelScope.launch {
+                    try {
+                        val sessionId = current.activeSessionId ?: aiRepo.newSession().id
+                        // Optimistic user turn: visible immediately and kept on
+                        // failure or cancellation. The repository persists the
+                        // turn before the network round-trip as well.
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + AiMessage(role = AiRole.User, content = trimmed))
+                        }
+                        aiRepo.send(sessionId, trimmed)
+                        _uiState.update { it.copy(sending = false) }
+                    } catch (e: CancellationException) {
+                        _uiState.update { it.copy(sending = false, error = GENERATION_STOPPED_MESSAGE) }
+                        throw e
+                    } catch (e: Exception) {
+                        _uiState.update {
+                            it.copy(
+                                sending = false,
+                                error =
+                                    "Message failed: ${e.message ?: "unknown error"}. " +
+                                        "Check your connection and API key, then try again.",
+                            )
+                        }
                     }
+                }
+        }
+
+        /** Cancels the in-flight generation; the already-persisted user turn stays. */
+        fun stopGeneration() {
+            val job = sendJob ?: return
+            sendJob = null
+            job.cancel()
+            // Reset synchronously too: covers a job cancelled before its body
+            // ever ran, where the coroutine's own catch block would not execute.
+            _uiState.update { state ->
+                if (state.sending) {
+                    state.copy(sending = false, error = GENERATION_STOPPED_MESSAGE)
+                } else {
+                    state
                 }
             }
         }
@@ -193,5 +232,25 @@ class AiChatViewModel
                     )
                 }
             }
+        }
+
+        /** Exponential backoff between re-reads of a failed config flow, capped. */
+        private fun retryBackoffMillis(attempt: Long): Long {
+            val shift = attempt.coerceAtMost(BACKOFF_MAX_SHIFT).toInt()
+            return ((1L shl shift) * BACKOFF_BASE_MILLIS).coerceAtMost(BACKOFF_MAX_MILLIS)
+        }
+
+        private companion object {
+            /** Shown inline when the user cancels an in-flight generation. */
+            const val GENERATION_STOPPED_MESSAGE = "Generation stopped."
+
+            /** Backoff base (2^attempt seconds) for re-reading a failed config flow. */
+            const val BACKOFF_BASE_MILLIS = 1_000L
+
+            /** Retry backoff ceiling: a fixed key is re-read at least every 10 s. */
+            const val BACKOFF_MAX_MILLIS = 10_000L
+
+            /** Shift cap so the backoff multiplier can never overflow. */
+            private const val BACKOFF_MAX_SHIFT = 10L
         }
     }

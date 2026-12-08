@@ -6,6 +6,7 @@ import com.secretarrow.flgo.testing.MainDispatcherRule
 import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +78,23 @@ class ImportWalletViewModelTest {
         }
 
     @Test
+    fun `clearing the phrase while a debounced check is in flight resets the checking flag`() =
+        runTest {
+            val vm = ImportWalletViewModel(walletRepo, bridge)
+
+            vm.onMnemonicChange(TEST_MNEMONIC_12)
+            runCurrent() // verify job started, suspended inside the debounce delay
+            assertTrue(vm.uiState.value.checking)
+
+            vm.onMnemonicChange("   ")
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.checking)
+            assertNull(vm.uiState.value.valid)
+            assertTrue(bridge.verifyMnemonicCalls.isEmpty())
+        }
+
+    @Test
     fun `importing before verification succeeds fails with guidance`() =
         runTest {
             val vm = ImportWalletViewModel(walletRepo, bridge)
@@ -124,6 +142,28 @@ class ImportWalletViewModelTest {
 
             assertEquals("Could not import the wallet: core offline.", vm.uiState.value.error)
             assertNull(vm.uiState.value.importedAccount)
+        }
+
+    @Test
+    fun `the imported-account navigation event is consumed exactly once`() =
+        runTest {
+            val vm = ImportWalletViewModel(walletRepo, bridge)
+
+            vm.onMnemonicChange(TEST_MNEMONIC_12)
+            advanceUntilIdle()
+            vm.import()
+            advanceUntilIdle()
+            assertNotNull(vm.uiState.value.importedAccount)
+
+            // The screen consumes the event right after navigating; consuming
+            // again (extra recomposition / returning to the screen) is a no-op
+            // and never re-imports or re-pushes the account.
+            vm.consumeImportedAccount()
+            assertNull(vm.uiState.value.importedAccount)
+
+            vm.consumeImportedAccount()
+            assertNull(vm.uiState.value.importedAccount)
+            assertEquals(1, walletRepo.importWalletCalls.size)
         }
 
     @Test

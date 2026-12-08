@@ -33,9 +33,15 @@ fun ImportWalletScreen(nav: Nav) {
     val viewModel: ImportWalletViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Navigate to the freshly imported account (screen-driven navigation).
-    LaunchedEffect(state.importedAccount?.id) {
-        state.importedAccount?.let { nav.openAccount(it.id) }
+    // Navigate to the freshly imported account EXACTLY ONCE: the ViewModel
+    // event is consumed right after navigation, so recomposition or a system
+    // back from the detail screen never re-pushes the same destination
+    // (previously that caused an import → detail → back → detail loop).
+    LaunchedEffect(state.importedAccount) {
+        state.importedAccount?.let { imported ->
+            nav.openAccount(imported.id)
+            viewModel.consumeImportedAccount()
+        }
     }
 
     Column(

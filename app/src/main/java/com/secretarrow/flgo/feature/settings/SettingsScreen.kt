@@ -2,8 +2,11 @@ package com.secretarrow.flgo.feature.settings
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -37,6 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.secretarrow.flgo.BuildConfig
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
@@ -223,6 +230,7 @@ private fun NotificationsSection(
 ) {
     SectionHeader(title = "Notifications", subtitle = "Daily airdrop reminders and network alerts")
     if (!permissionGate.granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val context = LocalContext.current
         InlineBanner(
             text =
                 if (permissionGate.deniedNote) {
@@ -232,6 +240,7 @@ private fun NotificationsSection(
                 },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             severity = BannerSeverity.Warning,
+            action = { FlTextButton("Open system settings", onClick = { openAppSystemSettings(context) }) },
         )
     }
     ToggleRow(
@@ -380,6 +389,22 @@ private fun rememberNotificationPermissionGate(): NotificationPermissionGate {
     var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     var notifDeniedNote by remember { mutableStateOf(false) }
     var pendingNotifAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Re-check the OS grant state on every resume: the user can grant (or
+    // revoke) the permission in the system settings page and come back, and
+    // the remembered state must follow the system, not stay frozen.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    val granted = hasNotificationPermission(context)
+                    notifGranted = granted
+                    if (granted) notifDeniedNote = false
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val permissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),
@@ -737,6 +762,22 @@ private fun hasNotificationPermission(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
         PackageManager.PERMISSION_GRANTED
+
+/**
+ * Deep link to this app's system settings page. This is the ONE sanctioned
+ * exception to the in-app-only flow: after a "don't ask again" permission
+ * denial the OS offers no in-app recovery path, so the system page is the only
+ * way for the user to re-enable notifications.
+ */
+private fun openAppSystemSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
 
 private fun AiProviderType.label(): String =
     when (this) {

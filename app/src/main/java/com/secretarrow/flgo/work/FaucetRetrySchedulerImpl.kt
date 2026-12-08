@@ -34,11 +34,13 @@ internal fun readyCheckDelay(
  * this class enqueues the unique one-time [FaucetReadyWorker]
  * ("faucet-ready-check") at exactly that moment, with
  * [ExistingWorkPolicy.REPLACE] so a better-informed moment always wins over an
- * older one. Ambiguous (`Unknown`) claim outcomes additionally schedule the
- * unique "faucet-reconcile-once" [ClaimReconcileWorker] pass, which repeats
- * the SAME nonce+signature instead of waiting for the next periodic slot.
- * Safe to call from any thread — WorkManager is thread-safe and enqueues
- * asynchronously.
+ * older one. Both one-shots carry the CONNECTED constraint: a device that is
+ * offline at the scheduled moment must not consume the check — it stays
+ * enqueued until a connection is available. Ambiguous (`Unknown`) claim
+ * outcomes additionally schedule the unique "faucet-reconcile-once"
+ * [ClaimReconcileWorker] pass, which repeats the SAME nonce+signature instead
+ * of waiting for the next periodic slot. Safe to call from any thread —
+ * WorkManager is thread-safe and enqueues asynchronously.
  */
 @Singleton
 class FaucetRetrySchedulerImpl
@@ -53,6 +55,7 @@ class FaucetRetrySchedulerImpl
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<FaucetReadyWorker>()
                     .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .setConstraints(connectedConstraint())
                     .build(),
             )
         }
@@ -64,6 +67,7 @@ class FaucetRetrySchedulerImpl
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<ClaimReconcileWorker>()
                     .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .setConstraints(connectedConstraint())
                     .build(),
             )
         }

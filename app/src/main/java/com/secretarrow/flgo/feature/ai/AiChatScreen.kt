@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.DropdownMenu
@@ -237,12 +238,23 @@ fun AiChatScreen(nav: Nav) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { submit() }),
             )
-            IconButton(
-                onClick = submit,
-                enabled = input.isNotBlank() && !state.sending,
-                modifier = Modifier.padding(start = 4.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
+            if (state.sending) {
+                // Stop affordance while a generation is in flight: cancels the
+                // send job; the user message stays in the chat.
+                IconButton(
+                    onClick = viewModel::stopGeneration,
+                    modifier = Modifier.padding(start = 4.dp),
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Stop generating")
+                }
+            } else {
+                IconButton(
+                    onClick = submit,
+                    enabled = input.isNotBlank(),
+                    modifier = Modifier.padding(start = 4.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
+                }
             }
         }
     }

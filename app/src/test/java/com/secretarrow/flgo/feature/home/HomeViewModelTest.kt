@@ -232,6 +232,33 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun `a broken wallet stream still clears the refreshing flag so Retry works`() =
+        runTest {
+            walletRepo.failAccounts = true
+            val vm = vm()
+
+            advanceUntilIdle()
+
+            // The pull dies on the wallet stream itself — the one statement that
+            // sits outside the per-call runCatching guards — so the dashboard
+            // lands on the Error state.
+            val error = vm.uiState.first { it is HomeUiState.Error } as HomeUiState.Error
+            assertTrue(error.message.contains("datastore broken"))
+
+            // Retry (a guarded refresh) must run again, not no-op: the pull
+            // re-executes ...
+            walletRepo.failAccounts = false
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(1, faucetRepo.refreshStatusCalls.size)
+
+            // ... and the dashboard settles back as Content, spinner off.
+            val state = settledContent(vm)
+            assertFalse(state.refreshing)
+            assertFalse(state.offline)
+        }
+
+    @Test
     fun `the campaign card prefers the active campaign and falls back to the first`() =
         runTest {
             campaignRepo.campaignsFlow.value =

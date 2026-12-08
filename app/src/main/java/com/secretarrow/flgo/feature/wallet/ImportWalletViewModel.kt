@@ -25,6 +25,7 @@ data class ImportWalletUiState(
     val checking: Boolean = false,
     val valid: Boolean? = null,
     val importing: Boolean = false,
+    /** One-shot navigation event; cleared by [ImportWalletViewModel.consumeImportedAccount]. */
     val importedAccount: WalletAccount? = null,
     val error: String? = null,
 )
@@ -46,18 +47,39 @@ class ImportWalletViewModel
             if (state.value.importedAccount != null) return
             state.update { it.copy(mnemonic = value, valid = null) }
             verifyJob?.cancel()
-            if (value.isBlank()) return
+            if (value.isBlank()) {
+                // A blank field is never verified; reset synchronously so a
+                // just-cancelled in-flight check cannot leave the flag stuck on.
+                state.update { it.copy(checking = false) }
+                return
+            }
             verifyJob =
                 viewModelScope.launch {
-                    state.update { it.copy(checking = true) }
-                    delay(400)
-                    val valid = runCatching { bridge.verifyMnemonic(value.trim()) }.getOrNull()
-                    state.update { it.copy(checking = false, valid = valid) }
+                    try {
+                        state.update { it.copy(checking = true) }
+                        delay(400)
+                        val valid = runCatching { bridge.verifyMnemonic(value.trim()) }.getOrNull()
+                        state.update { it.copy(checking = false, valid = valid) }
+                    } finally {
+                        // The job is cancelled whenever newer input arrives; the
+                        // reset must also happen on cancellation, otherwise the
+                        // "Checking your phrase…" banner sticks forever.
+                        state.update { it.copy(checking = false) }
+                    }
                 }
         }
 
         fun onNameChange(value: String) {
             state.update { it.copy(name = value) }
+        }
+
+        /**
+         * Consumes the one-shot navigation event: the screen calls this right
+         * after opening the imported account, so a recomposition or a system
+         * back from the detail screen can never re-push the same destination.
+         */
+        fun consumeImportedAccount() {
+            state.update { it.copy(importedAccount = null) }
         }
 
         /** Imports the verified phrase; the screen navigates on [ImportWalletUiState.importedAccount]. */

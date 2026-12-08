@@ -9,6 +9,9 @@ import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.net.FlHttp
 import com.secretarrow.flgo.core.net.HttpResponse
 import java.time.Instant
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -28,12 +31,13 @@ import kotlinx.serialization.json.put
  *   result. The message is `flop-faucet-agent/v1|<D10 genesis>|<address>|<nonce>`
  *   and the signature is the wallet's sr25519 (SigningContext "substrate").
  *
- * Outcome classification follows the SDK exactly:
+ * Outcome classification (SDK-definitive refusals stay hard, everything else
+ * retries — a WAF/CDN block page or empty 429 must never read as a final no):
  * - 2xx + `{success:true, amount>0, txHash}` → Granted (still reconcile on-chain later);
- * - definitive server refusals (`faucet_busy`, `signing_held`, `transfer_failed`,
- *   `transfer_preparation_failed`) and all other 4xx (incl. 429) → Refused;
- * - other 5xx / 408 / transport failures → Unknown — reconcile the SAME
- *   address+nonce+signature, never a fresh nonce;
+ * - JSON payload carrying a definitive server refusal (`faucet_busy`,
+ *   `signing_held`, `transfer_failed`, `transfer_preparation_failed`) → Refused;
+ * - every other 4xx/5xx, unparsable/HTML/empty bodies and transport failures →
+ *   Unknown — reconcile the SAME address+nonce+signature, never a fresh nonce;
  * - captcha-gated pools → RequiresWeb (the official web faucet completes them).
  */
 class FaucetClientV2(
@@ -63,12 +67,17 @@ class FaucetClientV2(
      * POSTs one signed claim. Never throws for HTTP outcomes — every response
      * (or transport failure) is classified into a [FaucetClaimV2Result]. Only a
      * malformed [nonce] is rejected up-front (SDK contract: canonical decimal, 1–19 digits).
+     *
+     * [claimPath] is the server-advertised claim route from the /limits
+     * snapshot; when absent (or not an absolute path) the official
+     * [AGENT_CLAIM_PATH] constant is used.
      */
     fun claim(
         address: String,
         nonce: String,
         signatureHex: String,
         chatStarterToken: String? = null,
+        claimPath: String? = null,
     ): FaucetClaimV2Result {
         require(nonce.toLongOrNull() != null && nonce.length in 1..19 && !nonce.startsWith("0")) {
             "nonce must be a canonical decimal of 1-19 digits"
@@ -80,8 +89,9 @@ class FaucetClientV2(
                 put("signature", signatureHex)
                 chatStarterToken?.let { put("chatStarterToken", it) }
             }
+        val path = claimPath?.takeIf { it.startsWith("/") } ?: AGENT_CLAIM_PATH
         return try {
-            val response = http.postJson("$faucetUrl$AGENT_CLAIM_PATH", Json.encodeToString(JsonObject.serializer(), body))
+            val response = http.postJson("$faucetUrl$path", Json.encodeToString(JsonObject.serializer(), body))
             classify(response)
         } catch (e: java.io.IOException) {
             // No HTTP metadata: ambiguous — the request may have been applied.
@@ -114,7 +124,12 @@ class FaucetClientV2(
         )
     }
 
-    /** GET /limits — full pools/caps/cooldown snapshot. */
+    /**
+     * GET /limits — full pools/caps/cooldown snapshot. FLOP amounts arrive as
+     * string-or-number and sometimes FRACTIONAL ("53924578.75") — they floor
+     * to whole units so a decimal point never parses to zero and falsely
+     * reads as an exhausted budget.
+     */
     fun status(): FaucetStatusSnapshot {
         val v = Json.parseToJsonElement(http.getText("$faucetUrl/limits")).jsonObject
         val faucet = v.obj("faucet") ?: JsonObject(emptyMap())
@@ -130,14 +145,14 @@ class FaucetClientV2(
         return FaucetStatusSnapshot(
             status = faucet.str("status") ?: "unknown",
             funded = faucet.boolOrNull("funded") ?: false,
-            balanceFlop = faucet.longOrZero("balanceFlop"),
-            minBalanceFlop = faucet.longOrZero("minBalanceFlop"),
-            dailyCapLimitFlop = daily.longOrZero("limitFlop"),
-            dailyCapUsedFlop = daily.longOrZero("usedFlop"),
-            dailyCapRemainingFlop = daily.longOrZero("remainingFlop"),
-            grantFlop = agent.longOrZero("grantFlop"),
-            refillFlop = agent.longOrZero("refillFlop"),
-            rolling24hCapFlop = agent.longOrZero("rolling24HourCapFlop"),
+            balanceFlop = faucet.flooredLongOrNull("balanceFlop") ?: 0L,
+            minBalanceFlop = faucet.flooredLongOrNull("minBalanceFlop") ?: 0L,
+            dailyCapLimitFlop = daily.flooredLongOrNull("limitFlop") ?: 0L,
+            dailyCapUsedFlop = daily.flooredLongOrNull("usedFlop") ?: 0L,
+            dailyCapRemainingFlop = daily.flooredLongOrNull("remainingFlop") ?: 0L,
+            grantFlop = agent.flooredLongOrNull("grantFlop") ?: 0L,
+            refillFlop = agent.flooredLongOrNull("refillFlop") ?: 0L,
+            rolling24hCapFlop = agent.flooredLongOrNull("rolling24HourCapFlop") ?: 0L,
             minimumRefillSpendFlop = agent.doubleOrNull("minimumRefillSpendFlop") ?: 0.5,
             cooldownSeconds = agent.longOrNull("cooldownSeconds") ?: 0,
             pendingGrants = faucet.longOrNull("pendingGrants")?.toInt() ?: 0,
@@ -162,7 +177,7 @@ class FaucetClientV2(
     }
 
     // ------------------------------------------------------------------
-    // Classification (SDK-exact)
+    // Classification (SDK-definitive refusals, retry-first otherwise)
     // ------------------------------------------------------------------
 
     internal fun classify(response: HttpResponse): FaucetClaimV2Result {
@@ -199,12 +214,15 @@ class FaucetClientV2(
         val action = obj?.str("action")
         val message = obj?.str("error")?.takeIf { it.isNotBlank() } ?: text.take(200)
         val details = obj?.obj("details")
+        // Only a JSON payload carrying a definitive server refusal is final.
+        // WAF/CDN HTML block pages, empty bodies and any other unrecognized
+        // reason stay Unknown (retryable with the SAME nonce) — never a hard
+        // Refused, and such outcomes never start the wallet cooldown.
         val kind =
             when {
                 reason?.contains("captcha", ignoreCase = true) == true || message.contains("captcha", ignoreCase = true) -> ClaimOutcomeKind.RequiresWeb
                 reason != null && reason in definitiveRefusals -> ClaimOutcomeKind.Refused
-                status >= 500 || status == 408 -> ClaimOutcomeKind.Unknown
-                else -> ClaimOutcomeKind.Refused
+                else -> ClaimOutcomeKind.Unknown
             }
         return FaucetClaimV2Result(
             kind = kind,
@@ -239,28 +257,39 @@ class FaucetClientV2(
         message: String,
     ): FaucetClaimV2Result = FaucetClaimV2Result(kind = ClaimOutcomeKind.Refused, reason = reason, action = action, message = message.take(300), httpStatus = httpStatus)
 
+    /** `Retry-After` as delay-seconds, ISO instant or RFC-1123 HTTP-date; null when absent/unparsable. */
     private fun parseRetryAfterSeconds(header: String?): Long? =
         header
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { value ->
                 value.toLongOrNull()?.coerceAtLeast(0)
-                    ?: runCatching { ChronoUnit.SECONDS.between(Instant.now(), Instant.parse(value)) }.getOrNull()?.coerceAtLeast(0)
+                    ?: isoRetryAfterSeconds(value)
+                    ?: httpDateRetryAfterSeconds(value)
             }
+
+    /** ISO-8601 instant form (`2026-12-09T04:00:00Z`) → seconds from now. */
+    private fun isoRetryAfterSeconds(value: String): Long? =
+        runCatching { ChronoUnit.SECONDS.between(Instant.now(), Instant.parse(value)) }.getOrNull()?.coerceAtLeast(0)
+
+    /** RFC-1123 HTTP-date form (`Tue, 09 Dec 2026 04:00:00 GMT`) resolved against UTC. */
+    private fun httpDateRetryAfterSeconds(value: String): Long? =
+        runCatching {
+            val httpDate = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).withZoneSameInstant(ZoneOffset.UTC)
+            ChronoUnit.SECONDS.between(Instant.now(), httpDate.toInstant())
+        }.getOrNull()?.coerceAtLeast(0)
 
     private fun isoToEpochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
     private fun JsonObject?.parsePool(key: String): FaucetPoolSnapshot? {
         val p = this?.obj(key) ?: return null
         return FaucetPoolSnapshot(
-            limitFlop = p.longOrZero("limitFlop"),
-            usedFlop = p.longOrZero("usedFlop"),
-            remainingFlop = p.longOrZero("remainingFlop"),
+            limitFlop = p.flooredLongOrNull("limitFlop") ?: 0L,
+            usedFlop = p.flooredLongOrNull("usedFlop") ?: 0L,
+            remainingFlop = p.flooredLongOrNull("remainingFlop") ?: 0L,
             nextFreeAtEpochMs = isoToEpochMs(p.str("nextFreeAt")),
         )
     }
-
-    private fun JsonObject?.longOrZero(key: String): Long = longOrNull(key) ?: 0L
 
     companion object {
         /** Official claim message prefix (SDK: d10AgentClaimMessage). */

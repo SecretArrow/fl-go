@@ -31,3 +31,13 @@ val FlScrim = Color(0xB3000000)
 val FlSuccessGreen = Color(0xFF34D399)
 val FlGradientStart = FlPrimary
 val FlGradientEnd = FlSecondary
+
+// Light-mode equivalents for the THEME-DEPENDENT extra colors (FlTheme picks the
+// set per scheme): the bright dark-mode gradient + white label fails contrast on
+// the light scheme, so the CTA gradient deepens to cyan-600/violet-700, and the
+// near-black warning container pair becomes a light-amber pair so Warning
+// banners never render as inverted dark blocks in light mode.
+val FlGradientStartLight = Color(0xFF0891B2)
+val FlGradientEndLight = Color(0xFF6D28D9)
+val FlWarningContainerLight = Color(0xFFFEF3C7)
+val FlOnWarningContainerLight = Color(0xFF713F12)

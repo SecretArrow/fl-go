@@ -61,7 +61,7 @@ class BalanceSyncWorker
                     accounts
                         .map { account ->
                             async {
-                                runCatching {
+                                runSuspendCatching {
                                     gate.withPermit { walletRepo.refreshBalance(account.id) }
                                 }
                             }

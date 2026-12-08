@@ -32,6 +32,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 
 /** DataStore key for the optional custom Substrate RPC endpoint (Settings → Network). */
 object RpcKeys {
@@ -56,6 +57,13 @@ class KotlinFlCore
         private val faucetV2 = FaucetClientV2(http)
         private val stats = StatsClient(http)
         private val ai = AiClient(http)
+
+        /**
+         * Claim route advertised by the latest /limits snapshot (see
+         * [faucetStatusV2]); null until then — claims fall back to the
+         * official [FaucetClientV2.AGENT_CLAIM_PATH] constant.
+         */
+        private var advertisedClaimPath: String? = null
 
         /**
          * The RPC endpoint for one call: the user-configured custom URL when set
@@ -146,15 +154,25 @@ class KotlinFlCore
                     faucetV2.chainInfo()
                 } catch (e: java.io.IOException) {
                     throw FlCoreException("network error: ${e.message ?: "chain query failed"}")
+                } catch (e: SerializationException) {
+                    throw FlCoreException("invalid /chain payload: ${e.message ?: "unparseable response"}")
+                } catch (e: IllegalArgumentException) {
+                    throw FlCoreException("invalid /chain payload: ${e.message ?: "unrecognized response shape"}")
                 }
             }
 
         override suspend fun faucetStatusV2(): FaucetStatusSnapshot =
             withContext(Dispatchers.IO) {
                 try {
-                    faucetV2.status()
+                    val snapshot = faucetV2.status()
+                    advertisedClaimPath = snapshot.claimPath
+                    snapshot
                 } catch (e: java.io.IOException) {
                     throw FlCoreException("network error: ${e.message ?: "limits query failed"}")
+                } catch (e: SerializationException) {
+                    throw FlCoreException("invalid /limits payload: ${e.message ?: "unparseable response"}")
+                } catch (e: IllegalArgumentException) {
+                    throw FlCoreException("invalid /limits payload: ${e.message ?: "unrecognized response shape"}")
                 } catch (e: IllegalStateException) {
                     throw FlCoreException(e.message ?: "invalid /limits payload")
                 }
@@ -166,7 +184,9 @@ class KotlinFlCore
             signatureHex: String,
         ): FaucetClaimV2Result =
             withContext(Dispatchers.IO) {
-                faucetV2.claim(address, nonce, signatureHex)
+                // POST to the server-advertised claim route when the last
+                // /limits snapshot advertised one, else the official constant.
+                faucetV2.claim(address, nonce, signatureHex, claimPath = advertisedClaimPath)
             }
 
         override suspend fun sr25519SignMessage(

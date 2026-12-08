@@ -15,7 +15,6 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -36,7 +35,11 @@ import kotlinx.coroutines.withContext
  * Each source is polled independently: a failing source never blocks the
  * others. Only rows whose id is not stored yet count as new — a refresh with
  * unchanged sources returns 0 — and existing rows are never rewritten, so a
- * seen announcement stays seen.
+ * seen announcement stays seen. The known set is built from the UNCAPPED
+ * [AnnouncementDao.allIds] query: deriving it from the LIMIT-100
+ * [AnnouncementDao.observeAll] window would re-upsert stable older ids with
+ * seen=false on every refresh once the table outgrows the window — an endless
+ * re-alert loop.
  */
 @Singleton
 class AnnouncementRepositoryImpl
@@ -55,14 +58,14 @@ class AnnouncementRepositoryImpl
 
         override suspend fun refresh(): Int =
             withContext(Dispatchers.IO) {
-                val existing = dao.observeAll().first()
-                val knownIds = existing.mapTo(mutableSetOf()) { it.id }
+                val knownIds = dao.allIds().toMutableSet()
+                val lastFunded = dao.latestFunded()
                 val now = System.currentTimeMillis()
 
                 val fresh = mutableListOf<AnnouncementEntity>()
                 runSource { client.fetchDocsPages() }?.forEach { page -> fresh += page.toEntity(now) }
                 runSource { client.fetchReleases() }?.forEach { release -> fresh += release.toEntity(now) }
-                runSource { bridge.faucetStatusV2() }?.let { snapshot -> fresh += faucetEvents(existing, snapshot, now) }
+                runSource { bridge.faucetStatusV2() }?.let { snapshot -> fresh += faucetEvents(lastFunded, knownIds, snapshot, now) }
 
                 val newRows = fresh.distinctBy { it.id }.filterNot { it.id in knownIds }
                 if (newRows.isNotEmpty()) dao.upsertAll(newRows)
@@ -101,17 +104,19 @@ class AnnouncementRepositoryImpl
          * Emits up to two FAUCET events for one snapshot: a funded-state
          * transition (the first observed state is recorded as the baseline)
          * and a same-day refill-pool exhaustion. Stable per-day ids dedupe
-         * repeated alerts; `existing` holds the rows stored before this
-         * refresh.
+         * repeated alerts; [lastFunded] is the latest stored funded row
+         * (uncapped query) and [knownIds] the uncapped set of already-stored
+         * ids.
          */
         private fun faucetEvents(
-            existing: List<AnnouncementEntity>,
+            lastFunded: AnnouncementEntity?,
+            knownIds: Set<String>,
             snapshot: FaucetStatusSnapshot,
             nowEpochMs: Long,
         ): List<AnnouncementEntity> {
             val events = mutableListOf<AnnouncementEntity>()
             val day = nowEpochMs / MILLIS_PER_DAY
-            if (lastFundedState(existing) != snapshot.funded) {
+            if (fundedStateOf(lastFunded) != snapshot.funded) {
                 val funded = snapshot.funded
                 events +=
                     AnnouncementEntity(
@@ -135,7 +140,7 @@ class AnnouncementRepositoryImpl
             }
             val refillExhaustedId = "$FAUCET_REFILL_EXHAUSTED_PREFIX$day"
             val refillPool = snapshot.refillPool
-            if (refillPool != null && refillPool.remainingFlop <= 0 && existing.none { it.id == refillExhaustedId }) {
+            if (refillPool != null && refillPool.remainingFlop <= 0 && refillExhaustedId !in knownIds) {
                 events +=
                     AnnouncementEntity(
                         id = refillExhaustedId,
@@ -149,11 +154,9 @@ class AnnouncementRepositoryImpl
             return events
         }
 
-        /** Funded state of the latest stored `faucet:funded:` announcement, or null when none exists yet. */
-        private fun lastFundedState(existing: List<AnnouncementEntity>): Boolean? =
-            existing
-                .filter { it.source == AnnouncementSource.FAUCET.name && it.id.startsWith(FAUCET_FUNDED_PREFIX) }
-                .maxByOrNull { it.publishedAtEpochMs }
+        /** Boolean encoded in a `faucet:funded:<bool>:<day>` id (null for a foreign or legacy row). */
+        private fun fundedStateOf(row: AnnouncementEntity?): Boolean? =
+            row
                 ?.id
                 ?.split(":")
                 ?.getOrNull(FUNDED_STATE_INDEX)

@@ -20,6 +20,7 @@ import com.secretarrow.flgo.core.data.repo.WalletRepository
 import com.secretarrow.flgo.core.util.Formatters
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -182,30 +183,39 @@ class HomeViewModel
                             refreshing = liveState.refreshing,
                             firstRunDone = liveState.settings.firstRunDone,
                         )
-                    }
-                }.catch { emit(HomeUiState.Error("Could not load your FL dashboard. ${it.message ?: ""}".trim())) }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState.Loading)
+                    }.catch { emit(HomeUiState.Error("Could not load your FL dashboard. ${it.message ?: ""}".trim())) }
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState.Loading)
 
         init {
             refresh()
             observeActiveAccount()
         }
 
-        /** Keeps the claim readiness in sync whenever the active wallet changes. */
+        /**
+         * Keeps the claim readiness in sync whenever the active wallet changes.
+         * A broken wallet stream must never crash the dashboard — it only
+         * degrades the readiness estimate to null until the next Retry.
+         */
         private fun observeActiveAccount() {
             viewModelScope.launch {
-                walletRepo.activeAccount
-                    .map { account -> account?.id }
-                    .distinctUntilChanged()
-                    .collectLatest { accountId ->
-                        if (accountId == null) {
-                            live.update { state -> state.copy(eligibility = null) }
-                        } else {
-                            runCatching { faucetRepo.claimEligibility(accountId) }
-                                .onSuccess { eligibility -> live.update { state -> state.copy(eligibility = eligibility) } }
-                                .onFailure { live.update { state -> state.copy(eligibility = null) } }
+                try {
+                    walletRepo.activeAccount
+                        .map { account -> account?.id }
+                        .distinctUntilChanged()
+                        .collectLatest { accountId ->
+                            if (accountId == null) {
+                                live.update { state -> state.copy(eligibility = null) }
+                            } else {
+                                runCatching { faucetRepo.claimEligibility(accountId) }
+                                    .onSuccess { eligibility -> live.update { state -> state.copy(eligibility = eligibility) } }
+                                    .onFailure { live.update { state -> state.copy(eligibility = null) } }
+                            }
                         }
-                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    live.update { state -> state.copy(eligibility = null) }
+                }
             }
         }
 
@@ -214,7 +224,9 @@ class HomeViewModel
          * the network stats. Also serves as the retry action for the Error state.
          * Guarded — a second call while a pull is in flight is a no-op. The
          * in-flight flag flips ON synchronously (so a call right after init is
-         * already guarded) and is cleared when the pull finishes.
+         * already guarded) and is ALWAYS cleared when the pull settles — even if
+         * the pull itself throws (a broken wallet stream, for example) — so the
+         * Error screen's Retry can never be swallowed by a stuck refreshing flag.
          */
         fun refresh() {
             if (live.value.refreshing) return
@@ -222,16 +234,27 @@ class HomeViewModel
             live.update { it.copy(refreshing = true) }
             viewModelScope.launch {
                 var offline = false
-                val account = walletRepo.activeAccount.firstOrNull()
-                if (account != null) {
-                    runCatching { walletRepo.refreshBalance(account.id) }.onFailure { offline = true }
-                    runCatching { faucetRepo.claimEligibility(account.id) }
-                        .onSuccess { eligibility -> live.update { state -> state.copy(eligibility = eligibility) } }
-                        .onFailure { offline = true }
+                try {
+                    val account = walletRepo.activeAccount.firstOrNull()
+                    if (account != null) {
+                        runCatching { walletRepo.refreshBalance(account.id) }.onFailure { offline = true }
+                        runCatching { faucetRepo.claimEligibility(account.id) }
+                            .onSuccess { eligibility -> live.update { state -> state.copy(eligibility = eligibility) } }
+                            .onFailure { offline = true }
+                    }
+                    runCatching { faucetRepo.refreshStatus() }.onFailure { offline = true }
+                    runCatching { statsRepo.refresh() }.onFailure { offline = true }
+                    live.update { it.copy(offline = offline) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The pull itself blew up: keep the dashboard honest
+                    // (offline) and let the finally below release the in-flight
+                    // flag so the Error screen's Retry fires a real pull again.
+                    live.update { it.copy(offline = true) }
+                } finally {
+                    live.update { it.copy(refreshing = false) }
                 }
-                runCatching { faucetRepo.refreshStatus() }.onFailure { offline = true }
-                runCatching { statsRepo.refresh() }.onFailure { offline = true }
-                live.update { it.copy(refreshing = false, offline = offline) }
             }
         }
 

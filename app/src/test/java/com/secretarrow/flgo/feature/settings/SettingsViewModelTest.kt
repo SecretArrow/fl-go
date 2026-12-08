@@ -12,6 +12,7 @@ import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
 import com.secretarrow.flgo.testing.testAccount
 import com.secretarrow.flgo.testing.testAiProviderConfig
 import com.secretarrow.flgo.testing.testNotifications
+import com.secretarrow.flgo.work.WorkScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -29,6 +30,7 @@ class SettingsViewModelTest {
     private val aiRepo = FakeAiRepository()
     private val bridge = FakeFlCoreBridge()
     private val walletRepo = FakeWalletRepository()
+    private val workScheduler = FakeWorkScheduler()
 
     @Test
     fun `init collects settings and providers`() =
@@ -41,7 +43,7 @@ class SettingsViewModelTest {
                 )
             aiRepo.configsFlow.value = listOf(testAiProviderConfig(id = "cfg-1", apiKey = "sk-test-1234"))
             aiRepo.activeConfigFlow.value = aiRepo.configsFlow.value.single()
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             val state = vm.uiState.value
@@ -60,7 +62,7 @@ class SettingsViewModelTest {
     fun `a provider without a key shows a No key set label`() =
         runTest {
             aiRepo.configsFlow.value = listOf(testAiProviderConfig(id = "cfg-1", apiKey = ""))
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
 
@@ -76,7 +78,7 @@ class SettingsViewModelTest {
     fun `testProvider reports the number of available models`() =
         runTest {
             bridge.aiModelsResult = listOf("model-a", "model-b", "model-c")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.testProvider(testAiProviderConfig(id = "cfg-1"))
@@ -91,7 +93,7 @@ class SettingsViewModelTest {
     fun `testProvider reports a failed connection`() =
         runTest {
             bridge.aiModelsError = java.io.IOException("connection refused")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.testProvider(testAiProviderConfig(id = "cfg-1"))
@@ -106,7 +108,7 @@ class SettingsViewModelTest {
     @Test
     fun `reminder time is coerced into the valid range`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.setReminderTime(hour = 25, minute = 75)
@@ -114,12 +116,69 @@ class SettingsViewModelTest {
 
             assertEquals(23, settingsRepo.settingsFlow.value.notifications.reminderHour)
             assertEquals(59, settingsRepo.settingsFlow.value.notifications.reminderMinute)
+            // The unique daily reminder work is re-scheduled with the coerced time.
+            assertEquals(listOf(Triple(true, 23, 59)), workScheduler.dailyReminderCalls)
+        }
+
+    @Test
+    fun `setReminderTime reschedules the daily reminder with the saved time`() =
+        runTest {
+            settingsRepo.settingsFlow.value =
+                AppSettings(notifications = testNotifications(dailyReminderEnabled = true, reminderHour = 9))
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+
+            vm.setReminderTime(hour = 20, minute = 15)
+            advanceUntilIdle()
+
+            assertEquals(listOf(Triple(true, 20, 15)), workScheduler.dailyReminderCalls)
+            assertTrue(workScheduler.cadenceCalls.isEmpty())
+        }
+
+    @Test
+    fun `disabling the daily reminder cancels the scheduled work`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+
+            vm.setDailyReminder(false)
+            advanceUntilIdle()
+
+            // enabled=false is the cancel path of the scheduler seam.
+            assertEquals(listOf(Triple(false, 9, 0)), workScheduler.dailyReminderCalls)
+        }
+
+    @Test
+    fun `a reminder frequency change re-applies the cadence`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+
+            vm.setReminderFrequency(48)
+            advanceUntilIdle()
+
+            assertEquals(48, settingsRepo.settingsFlow.value.notifications.reminderFrequencyHours)
+            assertEquals(listOf(48), workScheduler.cadenceCalls)
+            assertTrue(workScheduler.dailyReminderCalls.isEmpty())
+        }
+
+    @Test
+    fun `a corrupted settings store surfaces an inline error with defaults`() =
+        runTest {
+            settingsRepo.failSettings()
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
+
+            advanceUntilIdle()
+
+            assertTrue(!vm.uiState.value.loading)
+            assertEquals(AppSettings(), vm.uiState.value.settings)
+            assertTrue(vm.uiState.value.error?.startsWith("Stored settings could not be read") == true)
         }
 
     @Test
     fun `toggles persist through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.setDailyReminder(false)
@@ -142,7 +201,7 @@ class SettingsViewModelTest {
             aiRepo.configsFlow.value = listOf(config)
             aiRepo.activeConfigFlow.value = config
             settingsRepo.settingsFlow.value = AppSettings(activeAiConfigId = "cfg-1")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.deleteProvider("cfg-1")
@@ -157,7 +216,7 @@ class SettingsViewModelTest {
     fun `setActiveProvider null clears the mirrored setting`() =
         runTest {
             settingsRepo.settingsFlow.value = AppSettings(activeAiConfigId = "cfg-1")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.setActiveProvider(null)
@@ -172,7 +231,7 @@ class SettingsViewModelTest {
         runTest {
             val config = testAiProviderConfig(id = "cfg-1")
             aiRepo.saveConfigError = java.io.IOException("disk full")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.saveProvider(config)
@@ -187,7 +246,7 @@ class SettingsViewModelTest {
     @Test
     fun `theme mode persists through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.setThemeMode(ThemeMode.Light)
@@ -206,7 +265,7 @@ class SettingsViewModelTest {
     @Test
     fun `faucet ready and announcement alerts persist through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.setFaucetReadyAlerts(false)
@@ -221,7 +280,7 @@ class SettingsViewModelTest {
     @Test
     fun `auto-claim opt-in persists through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.setAutoClaim(true)
@@ -254,7 +313,7 @@ class SettingsViewModelTest {
                 )
             walletRepo.seeds["a1"] = TEST_MNEMONIC_12
             walletRepo.seeds["a2"] = TEST_MNEMONIC_12
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
             assertEquals(2, vm.uiState.value.walletCount)
 
@@ -285,10 +344,10 @@ class SettingsViewModelTest {
                 )
             source.seeds["s1"] = TEST_MNEMONIC_12
             source.seeds["s2"] = TEST_MNEMONIC_12
-            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, mainDispatcherRule.dispatcher)
+            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, workScheduler, mainDispatcherRule.dispatcher)
             val payload = buildBackupPayload(vmSource)
 
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
             vm.importBackup({ payload }, "passphrase-123")
             advanceUntilIdle()
@@ -308,10 +367,10 @@ class SettingsViewModelTest {
             val source = FakeWalletRepository()
             source.accountsFlow.value = listOf(testAccount(id = "s1", name = "One", address = "addr-1"))
             source.seeds["s1"] = TEST_MNEMONIC_12
-            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, mainDispatcherRule.dispatcher)
+            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, workScheduler, mainDispatcherRule.dispatcher)
             val payload = buildBackupPayload(vmSource)
 
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
             vm.importBackup({ payload }, "totally-wrong")
             advanceUntilIdle()
@@ -333,11 +392,11 @@ class SettingsViewModelTest {
                 )
             source.seeds["s1"] = TEST_MNEMONIC_12
             source.seeds["s2"] = TEST_MNEMONIC_12
-            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, mainDispatcherRule.dispatcher)
+            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, workScheduler, mainDispatcherRule.dispatcher)
             val payload = buildBackupPayload(vmSource)
 
             walletRepo.accountsFlow.value = listOf(testAccount(id = "a0", name = "Existing", address = "addr-1"))
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
             vm.importBackup({ payload }, "passphrase-123")
             advanceUntilIdle()
@@ -351,7 +410,7 @@ class SettingsViewModelTest {
     @Test
     fun `a short passphrase fails fast without any file IO`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
             var ioTouched = false
             vm.exportBackup("short") {
@@ -380,7 +439,7 @@ class SettingsViewModelTest {
         runTest {
             walletRepo.accountsFlow.value = listOf(testAccount(id = "a1", name = "One", address = "addr-1"))
             walletRepo.seeds["a1"] = TEST_MNEMONIC_12
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.exportBackup("passphrase-123") { "Could not write the backup file" }
@@ -394,7 +453,7 @@ class SettingsViewModelTest {
     @Test
     fun `importBackup reports an unreadable payload instead of crashing`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, workScheduler, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.importBackup({ null }, "passphrase-123")
@@ -404,4 +463,25 @@ class SettingsViewModelTest {
             assertTrue(!result.ok)
             assertTrue(result.message.startsWith("Could not read the backup file"))
         }
+}
+
+/** Records WorkScheduler calls so the scheduling seam is asserted without WorkManager. */
+private class FakeWorkScheduler : WorkScheduler {
+    /** (enabled, hour, minute) of every scheduleDailyReminder call (false = cancel). */
+    val dailyReminderCalls = mutableListOf<Triple<Boolean, Int, Int>>()
+
+    /** Every applyReminderCadence call. */
+    val cadenceCalls = mutableListOf<Int>()
+
+    override fun scheduleDailyReminder(
+        enabled: Boolean,
+        hour: Int,
+        minute: Int,
+    ) {
+        dailyReminderCalls += Triple(enabled, hour, minute)
+    }
+
+    override fun applyReminderCadence(hours: Int) {
+        cadenceCalls += hours
+    }
 }

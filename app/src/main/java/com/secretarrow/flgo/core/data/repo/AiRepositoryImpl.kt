@@ -79,9 +79,13 @@ private data class EncryptedApiKey(
  *   executes requested tools through [ToolExecutor] and feeds the results back
  *   as OpenAI "tool" messages. Tool exchanges stay transient — only the final
  *   assistant message is persisted, so [ChatSession] history (User/Assistant/
- *   System only) remains stable. A provider that rejects the tools field on the
- *   first call is retried once WITHOUT tools, prefixed with
- *   [TOOLS_UNSUPPORTED_NOTE].
+ *   System only) remains stable. The user turn is persisted BEFORE the network
+ *   round-trip, so a failed or stopped generation never erases the question.
+ *   A provider whose first-call rejection clearly targets the tool parameters
+ *   is retried once WITHOUT tools, prefixed with [TOOLS_UNSUPPORTED_NOTE]; any
+ *   other failure (bad model id, context overflow, …) propagates unchanged.
+ *   The resent conversation history is capped to [TRANSCRIPT_BUDGET_CHARS]
+ *   characters, dropping the oldest turns first.
  * - without an [AiClient] (null [toolClient]), the plain bridge chat is used —
  *   the pre-tools behavior, unchanged.
  *
@@ -194,19 +198,24 @@ class AiRepositoryImpl
                     chatSessionDao.get(sessionId)?.let { decodeSession(it) }
                         ?: error("Chat session not found")
                 val history = session.messages.filter { it.role != AiRole.System }
-                val systemPrompt = buildSystemPrompt()
-                val answer =
-                    when (val client = toolClient) {
-                        null -> legacyChat(active, systemPrompt, history, userMessage)
-                        else -> chatWithToolLoop(client, active, systemPrompt, history, userMessage)
-                    }
-                val updated =
+                val withUser =
                     session.copy(
                         title = if (history.isEmpty()) userMessage.take(48) else session.title,
-                        messages =
-                            history +
-                                AiMessage(role = AiRole.User, content = userMessage) +
-                                AiMessage(role = AiRole.Assistant, content = answer),
+                        messages = session.messages + AiMessage(role = AiRole.User, content = userMessage),
+                    )
+                // Persist the user turn BEFORE the network round-trip: a failed,
+                // timed out or cancelled generation must never erase the question.
+                saveSession(withUser)
+                val systemPrompt = buildSystemPrompt()
+                val cappedHistory = capTranscript(history)
+                val answer =
+                    when (val client = toolClient) {
+                        null -> legacyChat(active, systemPrompt, cappedHistory, userMessage)
+                        else -> chatWithToolLoop(client, active, systemPrompt, cappedHistory, userMessage)
+                    }
+                val updated =
+                    withUser.copy(
+                        messages = withUser.messages + AiMessage(role = AiRole.Assistant, content = answer),
                     )
                 saveSession(updated)
                 updated
@@ -294,6 +303,9 @@ class AiRepositoryImpl
          * JSON the model can react to) and the results are appended as OpenAI
          * "tool" messages. When the model keeps requesting tools, the last
          * assistant content is stored (or [TOOL_LOOP_CAP_NOTE] when blank).
+         * Reasoning models that leave `content` null are answered from their
+         * `reasoning_content` text; a final answer that is still blank throws
+         * [AiEmptyAnswerException] instead of persisting an empty message.
          */
         private suspend fun chatWithToolLoop(
             client: AiClient,
@@ -323,8 +335,8 @@ class AiRepositoryImpl
                         }
                         throw e
                     }
-                if (!result.hasToolCalls) return result.content
-                lastContent = result.content
+                if (!result.hasToolCalls) return result.content.ifBlank { result.reasoning }
+                lastContent = result.content.ifBlank { result.reasoning }
                 if (iteration == TOOL_LOOP_MAX_ITERATIONS - 1) break
                 transcript += ToolLoopMessage.AssistantToolCalls(result.content, result.toolCalls)
                 result.toolCalls.forEach { call ->
@@ -342,8 +354,19 @@ class AiRepositoryImpl
             userMessage: String,
         ): String = "$TOOLS_UNSUPPORTED_NOTE\n\n" + legacyChat(active, systemPrompt, history, userMessage)
 
-        /** True when the provider rejected the request shape itself (likely the tools field). */
-        private fun isToolsRejected(error: Exception): Boolean = TOOLS_REJECT_PATTERN.containsMatchIn(error.message.orEmpty())
+        /**
+         * True when the provider's first-call rejection clearly targets the
+         * tool parameters: the HTTP status must indicate a request-shape
+         * rejection (400/404/422) AND the response must call out tools,
+         * tool_choice or an unknown/unsupported parameter. A plain 400
+         * (context overflow) or 404 (bad model id) propagates unchanged so the
+         * real error reaches the user instead of a silent tool-less degradation.
+         */
+        private fun isToolsRejected(error: Exception): Boolean {
+            val message = error.message.orEmpty()
+            if (!TOOLS_REJECT_STATUS_PATTERN.containsMatchIn(message)) return false
+            return TOOLS_REJECT_BODY_PATTERN.containsMatchIn(message)
+        }
 
         private suspend fun currentActiveConfig(): AiProviderConfig? {
             val prefs = dataStore.data.first()
@@ -357,8 +380,14 @@ class AiRepositoryImpl
                 runCatching { airdropRepo.taskWithProgress().first() }
                     .getOrDefault(emptyList())
             val account = runCatching { walletRepo.activeAccount.first() }.getOrNull()
+            // Prefer the cached snapshot: the bridge call costs a full HTTP
+            // round-trip (up to the shared 60 s timeout) on every single send.
+            val cachedFaucet = faucetRepo.status.value
+            if (cachedFaucet != null) {
+                return AiContext.buildSystemPrompt(guide, tasks, account, faucetSnapshot = cachedFaucet)
+            }
             val faucet = runCatching { bridge.faucetStatus() }.getOrNull()
-            return AiContext.buildSystemPrompt(guide, tasks, account, faucet)
+            return AiContext.buildSystemPrompt(guide, tasks, account, faucet = faucet)
         }
 
         private fun guideSnapshot(): GuideContent? {
@@ -435,6 +464,13 @@ class AiRepositoryImpl
             /** Hard cap on chat calls per send when the model keeps requesting tools. */
             internal const val TOOL_LOOP_MAX_ITERATIONS = 3
 
+            /**
+             * Character budget for the conversation history resent with every
+             * send (the system prompt and the newest user turn are always sent
+             * on top): long chats otherwise overflow the provider context.
+             */
+            internal const val TRANSCRIPT_BUDGET_CHARS = 24_000
+
             /** Deterministic note stored when the provider cannot handle the tools field. */
             internal const val TOOLS_UNSUPPORTED_NOTE = "This model does not support tools — answering from context only."
 
@@ -442,7 +478,32 @@ class AiRepositoryImpl
             internal const val TOOL_LOOP_CAP_NOTE =
                 "I stopped after 3 rounds of tool lookups. Ask a follow-up question and I will continue from there."
 
-            /** Request-shape rejections typical for providers that ignore the tools field. */
-            private val TOOLS_REJECT_PATTERN = Regex("HTTP (400|404|422)")
+            /** HTTP statuses that mean the request shape itself was rejected. */
+            private val TOOLS_REJECT_STATUS_PATTERN = Regex("HTTP (400|404|422)")
+
+            /** Response markers that single out the tools/tool_choice parameters. */
+            private val TOOLS_REJECT_BODY_PATTERN =
+                Regex(
+                    "tools?\\b|tool_choice|unknown parameter|unsupported parameter|not supported",
+                    RegexOption.IGNORE_CASE,
+                )
+
+            /**
+             * Caps [history] to the newest turns that fit [TRANSCRIPT_BUDGET_CHARS],
+             * dropping the OLDEST turns first. The latest turn is always kept
+             * even when it alone exceeds the budget; the system prompt and the
+             * new user turn are added by the caller and never capped.
+             */
+            internal fun capTranscript(history: List<AiMessage>): List<AiMessage> {
+                if (history.sumOf { it.content.length } <= TRANSCRIPT_BUDGET_CHARS) return history
+                var budget = TRANSCRIPT_BUDGET_CHARS
+                val kept = ArrayDeque<AiMessage>()
+                for (message in history.asReversed()) {
+                    if (message.content.length > budget && kept.isNotEmpty()) break
+                    budget -= message.content.length
+                    kept.addFirst(message)
+                }
+                return kept.toList()
+            }
         }
     }

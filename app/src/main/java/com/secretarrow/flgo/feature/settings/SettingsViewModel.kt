@@ -11,6 +11,7 @@ import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepository
 import com.secretarrow.flgo.core.util.BackupExporter
 import com.secretarrow.flgo.di.IoDispatcher
+import com.secretarrow.flgo.work.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,7 @@ class SettingsViewModel
         private val aiRepo: AiRepository,
         private val bridge: FlCoreBridge,
         private val walletRepo: WalletRepository,
+        private val workScheduler: WorkScheduler,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         /** One saved provider with a display-only masked API key. */
@@ -73,9 +75,22 @@ class SettingsViewModel
 
         init {
             viewModelScope.launch {
-                settingsRepo.settings.collect { settings ->
-                    _uiState.update { it.copy(settings = settings, loading = false) }
-                }
+                settingsRepo.settings
+                    .catch { e ->
+                        // A corrupted settings store must not crash Settings;
+                        // surface the inline error and continue with defaults
+                        // (mirrors the provider-list guard below).
+                        _uiState.update {
+                            it.copy(
+                                error =
+                                    "Stored settings could not be read (${e.message ?: "unknown error"}). " +
+                                        "Default settings are in use.",
+                            )
+                        }
+                        emit(AppSettings())
+                    }.collect { settings ->
+                        _uiState.update { it.copy(settings = settings, loading = false) }
+                    }
             }
             viewModelScope.launch {
                 aiRepo.configs
@@ -166,9 +181,20 @@ class SettingsViewModel
             }
         }
 
+        /**
+         * Persists the toggle and (re-)applies the background schedule: an
+         * enabled reminder is re-scheduled at the stored hour:minute, a
+         * disabled one cancels the unique work entirely.
+         */
         fun setDailyReminder(enabled: Boolean) =
-            updateSettings {
-                it.copy(notifications = it.notifications.copy(dailyReminderEnabled = enabled))
+            updateSettings(
+                { it.copy(notifications = it.notifications.copy(dailyReminderEnabled = enabled)) },
+            ) { saved ->
+                workScheduler.scheduleDailyReminder(
+                    enabled = enabled,
+                    hour = saved.notifications.reminderHour,
+                    minute = saved.notifications.reminderMinute,
+                )
             }
 
         fun setFaucetReminder(enabled: Boolean) =
@@ -204,10 +230,16 @@ class SettingsViewModel
             )
         }
 
+        /**
+         * Persists the cadence choice and re-enqueues the affected periodic
+         * jobs (balance sync, announcement monitor, claim reconcile) with
+         * [com.secretarrow.flgo.work.SyncScheduler.applyReminderCadence] —
+         * clamps and per-job semantics are decided there.
+         */
         fun setReminderFrequency(hours: Int) =
-            updateSettings {
-                it.copy(notifications = it.notifications.copy(reminderFrequencyHours = hours.coerceIn(1, 72)))
-            }
+            updateSettings(
+                { it.copy(notifications = it.notifications.copy(reminderFrequencyHours = hours.coerceIn(1, 72))) },
+            ) { saved -> workScheduler.applyReminderCadence(saved.notifications.reminderFrequencyHours) }
 
         fun setCustomRpcUrl(url: String) =
             updateSettings {
@@ -238,16 +270,29 @@ class SettingsViewModel
                 it.copy(notifications = it.notifications.copy(autoClaimEnabled = enabled))
             }
 
+        /**
+         * Persists the reminder time and re-schedules the unique daily
+         * reminder work with the saved hour:minute (cancels it when the
+         * reminder is disabled).
+         */
         fun setReminderTime(
             hour: Int,
             minute: Int,
-        ) = updateSettings {
-            it.copy(
-                notifications =
-                    it.notifications.copy(
-                        reminderHour = hour.coerceIn(0, 23),
-                        reminderMinute = minute.coerceIn(0, 59),
-                    ),
+        ) = updateSettings(
+            {
+                it.copy(
+                    notifications =
+                        it.notifications.copy(
+                            reminderHour = hour.coerceIn(0, 23),
+                            reminderMinute = minute.coerceIn(0, 59),
+                        ),
+                )
+            },
+        ) { saved ->
+            workScheduler.scheduleDailyReminder(
+                enabled = saved.notifications.dailyReminderEnabled,
+                hour = saved.notifications.reminderHour,
+                minute = saved.notifications.reminderMinute,
             )
         }
 
@@ -423,10 +468,20 @@ class SettingsViewModel
             }
         }
 
-        private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        /**
+         * Persists [transform] and hands the resulting settings to [onSaved]
+         * (used to re-apply the background schedule). The re-read happens
+         * through the settings flow, so the hook always sees the persisted
+         * values; failures surface on the shared inline error banner.
+         */
+        private fun updateSettings(
+            transform: (AppSettings) -> AppSettings,
+            onSaved: suspend (AppSettings) -> Unit = {},
+        ) {
             viewModelScope.launch {
                 try {
                     settingsRepo.update(transform)
+                    onSaved(settingsRepo.settings.first())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

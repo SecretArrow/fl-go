@@ -70,6 +70,23 @@ data class FlExtraColors(
 
 val LocalFlExtraColors = staticCompositionLocalOf { FlExtraColors() }
 
+/** Dark-mode extra colors: the bright FL identity palette (unchanged). */
+private val DarkFlExtraColors = FlExtraColors()
+
+/**
+ * Light-mode extra colors: the CTA gradient deepens to cyan-600/violet-700 so
+ * the white onPrimary label of [FlButton] stays readable, and the warning
+ * container pair turns light-amber so Warning banners match the light scheme's
+ * other containers instead of rendering as inverted dark blocks.
+ */
+private val LightFlExtraColors =
+    FlExtraColors(
+        warningContainer = FlWarningContainerLight,
+        onWarningContainer = FlOnWarningContainerLight,
+        gradientStart = FlGradientStartLight,
+        gradientEnd = FlGradientEndLight,
+    )
+
 /** FL brand theme. Dark is the primary identity; light follows the system setting. */
 @Composable
 fun FlTheme(
@@ -77,7 +94,8 @@ fun FlTheme(
     content: @Composable () -> Unit,
 ) {
     val scheme = if (darkTheme) DarkScheme else LightScheme
-    CompositionLocalProvider(LocalFlExtraColors provides FlExtraColors()) {
+    val extraColors = if (darkTheme) DarkFlExtraColors else LightFlExtraColors
+    CompositionLocalProvider(LocalFlExtraColors provides extraColors) {
         MaterialTheme(
             colorScheme = scheme,
             typography = FlTypography,

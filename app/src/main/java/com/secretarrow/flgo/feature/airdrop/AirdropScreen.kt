@@ -85,6 +85,7 @@ data class AirdropActions(
     val onAnnouncementTap: (Announcement) -> Unit,
     val onMarkAllRead: () -> Unit,
     val onRefresh: () -> Unit,
+    val onDismissRefreshError: () -> Unit,
 )
 
 /** Airdrop Participation Center: campaigns, checklist, eligibility, announcements, rewards. */
@@ -110,6 +111,7 @@ fun AirdropScreen(nav: Nav) {
                         },
                         onMarkAllRead = viewModel::markAllAnnouncementsSeen,
                         onRefresh = viewModel::refresh,
+                        onDismissRefreshError = viewModel::dismissRefreshError,
                     ),
             )
     }
@@ -120,6 +122,9 @@ fun AirdropScreen(nav: Nav) {
  * item keys and the campaign-focus scroll share a single source of truth.
  */
 private sealed interface AirdropRow {
+    /** Refresh / task-write failure banner (Retry + Dismiss), pinned to the top. */
+    data object RefreshError : AirdropRow
+
     data object Campaigns : AirdropRow
 
     data object AiNote : AirdropRow
@@ -156,6 +161,9 @@ private sealed interface AirdropRow {
 
 private fun airdropRows(state: AirdropUiState.Content): List<AirdropRow> =
     buildList {
+        // A failed refresh (or task write) is never silent: the warning banner
+        // sits at the very top of the list, above the eligibility card.
+        if (state.refreshError != null) add(AirdropRow.RefreshError)
         add(AirdropRow.Campaigns)
         if (state.aiNote != null) add(AirdropRow.AiNote)
         add(AirdropRow.Progress)
@@ -181,6 +189,7 @@ private fun airdropRows(state: AirdropUiState.Content): List<AirdropRow> =
 
 private fun rowKey(row: AirdropRow): String =
     when (row) {
+        AirdropRow.RefreshError -> "refresh-error"
         AirdropRow.Campaigns -> "campaigns"
         AirdropRow.AiNote -> "ai-note"
         AirdropRow.Progress -> "progress"
@@ -199,6 +208,7 @@ private fun rowKey(row: AirdropRow): String =
 
 private fun rowContentType(row: AirdropRow): String =
     when (row) {
+        AirdropRow.RefreshError -> "banner"
         AirdropRow.Campaigns -> "campaigns"
         AirdropRow.AiNote -> "ai-note"
         AirdropRow.Progress -> "progress"
@@ -248,6 +258,17 @@ private fun AirdropContent(
             contentType = { row -> rowContentType(row) },
         ) { row ->
             when (row) {
+                AirdropRow.RefreshError ->
+                    InlineBanner(
+                        text = state.refreshError.orEmpty(),
+                        severity = BannerSeverity.Warning,
+                        action = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FlTextButton(text = "Retry", onClick = actions.onRefresh)
+                                FlTextButton(text = "Dismiss", onClick = actions.onDismissRefreshError)
+                            }
+                        },
+                    )
                 AirdropRow.Campaigns ->
                     CampaignsSection(
                         campaigns = state.campaigns,

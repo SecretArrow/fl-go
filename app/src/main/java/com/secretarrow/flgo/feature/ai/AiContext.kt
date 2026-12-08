@@ -3,6 +3,7 @@ package com.secretarrow.flgo.feature.ai
 import android.content.Context
 import com.secretarrow.flgo.core.data.model.AirdropTask
 import com.secretarrow.flgo.core.data.model.FaucetStatus
+import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.GuideContent
 import com.secretarrow.flgo.core.data.model.TaskState
 import com.secretarrow.flgo.core.data.model.WalletAccount
@@ -27,6 +28,59 @@ object AiContext {
         tasks: List<Pair<AirdropTask, TaskState>>,
         activeAccount: WalletAccount?,
         faucet: FaucetStatus?,
+    ): String =
+        buildSystemPrompt(
+            guide,
+            tasks,
+            activeAccount,
+            faucetLine =
+                faucet?.let {
+                    faucetSummary(
+                        status = it.status,
+                        grantFlop = it.grantFlop,
+                        refillFlop = it.refillFlop,
+                        dailyCapUsedFlop = it.dailyCapUsedFlop,
+                        dailyCapLimitFlop = it.dailyCapLimitFlop,
+                        minimumRefillSpendFlop = it.minimumRefillSpendFlop,
+                        cooldownSeconds = it.cooldownSeconds,
+                    )
+                },
+        )
+
+    /**
+     * Same prompt built from the cached faucet snapshot (FaucetRepository.status):
+     * used so every send does not need a fresh network call for the faucet line.
+     */
+    fun buildSystemPrompt(
+        guide: GuideContent?,
+        tasks: List<Pair<AirdropTask, TaskState>>,
+        activeAccount: WalletAccount?,
+        faucetSnapshot: FaucetStatusSnapshot?,
+    ): String =
+        buildSystemPrompt(
+            guide,
+            tasks,
+            activeAccount,
+            faucetLine =
+                faucetSnapshot?.let {
+                    faucetSummary(
+                        status = it.status,
+                        grantFlop = it.grantFlop.toString(),
+                        refillFlop = it.refillFlop.toString(),
+                        dailyCapUsedFlop = it.dailyCapUsedFlop.toString(),
+                        dailyCapLimitFlop = it.dailyCapLimitFlop.toString(),
+                        minimumRefillSpendFlop = it.minimumRefillSpendFlop.toString(),
+                        cooldownSeconds = it.cooldownSeconds,
+                    )
+                },
+        )
+
+    /** The prompt body shared by both faucet data sources; [faucetLine] may be null. */
+    private fun buildSystemPrompt(
+        guide: GuideContent?,
+        tasks: List<Pair<AirdropTask, TaskState>>,
+        activeAccount: WalletAccount?,
+        faucetLine: String?,
     ): String =
         buildString {
             appendLine("You are FL Assistant, the built-in helper of FL Toolkit, an app for the FLOP Network (testnet) genesis airdrop.")
@@ -75,18 +129,28 @@ object AiContext {
                 appendLine("User wallet: none created or imported yet — suggest creating one in the Wallet tab.")
             }
             appendLine()
-            if (faucet != null) {
-                appendLine(
-                    "Faucet: ${faucet.status}; grant ${Formatters.formatFlop(faucet.grantFlop)} FLOP, " +
-                        "refill ${Formatters.formatFlop(faucet.refillFlop)} FLOP, " +
-                        "daily cap ${Formatters.formatFlop(faucet.dailyCapUsedFlop)}/${Formatters.formatFlop(faucet.dailyCapLimitFlop)} FLOP used, " +
-                        "minimum refill spend ${Formatters.formatFlop(faucet.minimumRefillSpendFlop)} FLOP, " +
-                        "cooldown ${faucet.cooldownSeconds} seconds.",
-                )
+            if (faucetLine != null) {
+                appendLine(faucetLine)
             } else {
                 appendLine("Faucet: status unavailable (the device may be offline).")
             }
         }.take(MAX_PROMPT_CHARS)
+
+    /** The single "Faucet: …" summary line both status types feed into. */
+    private fun faucetSummary(
+        status: String,
+        grantFlop: String,
+        refillFlop: String,
+        dailyCapUsedFlop: String,
+        dailyCapLimitFlop: String,
+        minimumRefillSpendFlop: String,
+        cooldownSeconds: Long,
+    ): String =
+        "Faucet: $status; grant ${Formatters.formatFlop(grantFlop)} FLOP, " +
+            "refill ${Formatters.formatFlop(refillFlop)} FLOP, " +
+            "daily cap ${Formatters.formatFlop(dailyCapUsedFlop)}/${Formatters.formatFlop(dailyCapLimitFlop)} FLOP used, " +
+            "minimum refill spend ${Formatters.formatFlop(minimumRefillSpendFlop)} FLOP, " +
+            "cooldown $cooldownSeconds seconds."
 
     /** Loads the bundled guide.json, or null when missing/unreadable. */
     fun loadGuide(context: Context): GuideContent? =

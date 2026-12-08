@@ -5,8 +5,11 @@ import com.secretarrow.flgo.core.util.Formatters
 import com.secretarrow.flgo.testing.FakeNotifier
 import com.secretarrow.flgo.testing.FakeSettingsRepository
 import com.secretarrow.flgo.testing.testNotifications
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -57,6 +60,36 @@ class WorkerHelpersTest {
             if (notifier.snapshotAlerts.isNotEmpty()) {
                 assertEquals(true, notifier.snapshotAlerts.single().first)
                 assertEquals(daysLeft, notifier.snapshotAlerts.single().second)
+            }
+        }
+
+    // ------------------------------------------------------------------
+    // runSuspendCatching: the worker-safe runCatching
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `runSuspendCatching captures failures like runCatching`() =
+        runTest {
+            val result = runSuspendCatching<String> { throw IllegalStateException("boom") }
+
+            assertTrue(result.isFailure)
+            assertEquals("boom", result.exceptionOrNull()?.message)
+        }
+
+    @Test
+    fun `runSuspendCatching returns the success value`() =
+        runTest {
+            assertEquals("ok", runSuspendCatching { "ok" }.getOrThrow())
+        }
+
+    @Test
+    fun `runSuspendCatching rethrows cancellation instead of capturing it`() =
+        runTest {
+            try {
+                runSuspendCatching { throw CancellationException("cancelled") }
+                fail("cancellation must propagate to the caller")
+            } catch (expected: CancellationException) {
+                assertEquals("cancelled", expected.message)
             }
         }
 }

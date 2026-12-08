@@ -112,7 +112,11 @@ class FaucetEligibilityTest {
     @Test
     fun `refill without the required inference spend is blocked without a window`() =
         runTest {
-            insertWalletRow(claimState = grantedState(refillEligible = false, lastClaimAtEpochMs = System.currentTimeMillis() - 2 * DAY_MS))
+            // Live recompute: 10 FLOP granted − 9.8 FLOP free = 0.2 spent < 0.5 minimum.
+            insertWalletRow(
+                claimState = grantedState(refillEligible = false, lastClaimAtEpochMs = System.currentTimeMillis() - 2 * DAY_MS),
+                balanceFreeFlop = "9.8",
+            )
             bridge.faucetStatusV2Result = openSnapshot().copy(rolloverRequiresSpend = true)
 
             val e = repo.claimEligibility(ACCOUNT_ID)
@@ -124,9 +128,31 @@ class FaucetEligibilityTest {
         }
 
     @Test
+    fun `the refill gate recomputes from the live balance - a stale refillEligible=false flag does not block`() =
+        runTest {
+            // 10 FLOP granted − 1.5 FLOP free = 8.5 spent ≥ 0.5 minimum. The
+            // persisted refillEligible flag (only refreshed on claim outcomes)
+            // still says false — the gate must NOT trust it, or every refill
+            // after the first grant would be refused locally forever.
+            insertWalletRow(
+                claimState = grantedState(refillEligible = false, lastClaimAtEpochMs = System.currentTimeMillis() - 2 * DAY_MS),
+                balanceFreeFlop = "1.5",
+            )
+            bridge.faucetStatusV2Result = openSnapshot().copy(rolloverRequiresSpend = true)
+
+            val e = repo.claimEligibility(ACCOUNT_ID)
+
+            assertTrue("the gate must recompute spent from the current cached balance", e.eligible)
+            assertEquals("refill", e.expectedKind)
+        }
+
+    @Test
     fun `an unknown refill balance does not block - the server decides`() =
         runTest {
-            insertWalletRow(claimState = grantedState(refillEligible = null, lastClaimAtEpochMs = System.currentTimeMillis() - 2 * DAY_MS))
+            insertWalletRow(
+                claimState = grantedState(refillEligible = null, lastClaimAtEpochMs = System.currentTimeMillis() - 2 * DAY_MS),
+                balanceFreeFlop = null,
+            )
             bridge.faucetStatusV2Result = openSnapshot().copy(rolloverRequiresSpend = true)
 
             val e = repo.claimEligibility(ACCOUNT_ID)
@@ -216,6 +242,39 @@ class FaucetEligibilityTest {
             assertEquals(CAP_FREE_AT, e.nextEligibleAtEpochMs)
         }
 
+    @Test
+    fun `an omitted dailyCap block stays unknown and never blocks claims`() =
+        runTest {
+            insertWalletRow()
+            // The live payload sometimes omits the dailyCap block: with no
+            // advertised limit (0) the budget is unknown, not exhausted.
+            bridge.faucetStatusV2Result = openSnapshot().copy(dailyCapLimitFlop = 0, dailyCapRemainingFlop = 0)
+
+            val e = repo.claimEligibility(ACCOUNT_ID)
+
+            assertTrue("an unknown shared budget must not block locally", e.eligible)
+            assertEquals("Ready to claim a starter grant", e.reason)
+        }
+
+    @Test
+    fun `fractional remaining amounts do not read as an exhausted budget`() =
+        runTest {
+            insertWalletRow()
+            // Mirrors the live "53924578.75" remaining / "4120000.0" pool that
+            // once parsed to 0 and blocked every claim.
+            bridge.faucetStatusV2Result =
+                openSnapshot().copy(
+                    dailyCapLimitFlop = 55_000_000L,
+                    dailyCapRemainingFlop = 53_924_578L,
+                    ordinaryStarterPool = FaucetPoolSnapshot(limitFlop = 4_900_000L, usedFlop = 780_000L, remainingFlop = 4_120_000L),
+                )
+
+            val e = repo.claimEligibility(ACCOUNT_ID)
+
+            assertTrue(e.eligible)
+            assertEquals(4_120_000L, e.poolRemainingFlop)
+        }
+
     // ------------------------------------------------------------------
     // Unavailable status (rule 1)
     // ------------------------------------------------------------------
@@ -272,7 +331,10 @@ class FaucetEligibilityTest {
     )
 
     /** Inserts the wallet row the repository reads and writes claim state on. */
-    private suspend fun insertWalletRow(claimState: FaucetClaimState? = null) {
+    private suspend fun insertWalletRow(
+        claimState: FaucetClaimState? = null,
+        balanceFreeFlop: String? = "1.5",
+    ) {
         walletDao.upsert(
             WalletAccountEntity(
                 id = ACCOUNT_ID,
@@ -282,7 +344,7 @@ class FaucetEligibilityTest {
                 mnemonicWordCount = 12,
                 createdAt = 0L,
                 orderIndex = 0,
-                balanceFreeFlop = "1.5",
+                balanceFreeFlop = balanceFreeFlop,
                 claimStateJson = claimState?.let { json.encodeToString(it) },
             ),
         )

@@ -2,7 +2,10 @@ package com.secretarrow.flgo.di
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.secretarrow.flgo.core.FlCoreBridge
@@ -56,7 +59,11 @@ object DataStoreModule {
     fun provideDataStore(
         @ApplicationContext context: Context,
     ): DataStore<Preferences> =
-        androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+        PreferenceDataStoreFactory.create(
+            // A corrupted preferences file must not crash every DataStore read
+            // (Settings would never open); fall back to empty preferences so
+            // the app starts with defaults instead.
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             produceFile = { context.preferencesDataStoreFile(DATASTORE_NAME) },
         )
 

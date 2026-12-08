@@ -218,6 +218,48 @@ class AirdropViewModelTest {
         }
 
     @Test
+    fun `a failing task write surfaces the inline error and reverts the optimistic toggle`() =
+        runTest {
+            seedCatalog()
+            val gate = CompletableDeferred<Unit>()
+            airdropRepo.setDoneGate = gate
+            val vm = vm()
+
+            advanceUntilIdle()
+            vm.toggleTask("d1", done = true)
+            advanceUntilIdle()
+
+            // The write is still gated; the optimistic overlay shows it done.
+            assertTrue(
+                content(vm).sections[1]
+                    .items
+                    .single()
+                    .done,
+            )
+
+            // The repository write fails: the overlay reverts and the failure is
+            // surfaced on the inline banner (never silent).
+            gate.completeExceptionally(networkError())
+            advanceUntilIdle()
+
+            val state = content(vm)
+            val error = state.refreshError
+            assertTrue(error != null && error.contains("Could not update the task"))
+            assertFalse(
+                state.sections[1]
+                    .items
+                    .single()
+                    .done,
+            )
+            assertEquals(1, state.doneCount)
+
+            // Dismissing clears the banner again.
+            vm.dismissRefreshError()
+            advanceUntilIdle()
+            assertNull(content(vm).refreshError)
+        }
+
+    @Test
     fun `retry re-collects the catalog without failing`() =
         runTest {
             seedCatalog()

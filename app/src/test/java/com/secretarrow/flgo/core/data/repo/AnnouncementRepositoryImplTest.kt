@@ -205,6 +205,36 @@ class AnnouncementRepositoryImplTest {
             )
         }
 
+    @Test
+    fun `stable ids outside the observeAll window are not re-alerted`() =
+        runTest {
+            // 120 seeded releases push the oldest far outside the LIMIT-100
+            // window that observeAll() exposes; refresh must still treat them
+            // as known ids, or every refresh re-alerts the old rows forever.
+            dao.upsertAll(
+                (0 until 120).map { index ->
+                    AnnouncementEntity(
+                        id = "tag:github.com,2008:old/$index",
+                        source = AnnouncementSource.RELEASES.name,
+                        title = "old release $index",
+                        summary = "seeded",
+                        publishedAtEpochMs = index.toLong(),
+                    )
+                },
+            )
+            dao.markAllSeen()
+            client.releases =
+                listOf(
+                    sdkRelease.copy(id = "tag:github.com,2008:old/0", title = "old release 0"),
+                )
+
+            assertEquals(0, repo.refresh())
+
+            // The stored row kept its seen state (no seen=false re-upsert).
+            assertEquals(0, repo.unseenCount.first())
+            assertEquals(120, dao.allIds().size)
+        }
+
     /** Live-shaped /limits snapshot trimmed to the fields faucet events use. */
     private fun faucetSnapshot(
         funded: Boolean,
@@ -241,7 +271,13 @@ class AnnouncementRepositoryImplTest {
 private class FakeAnnouncementDao : AnnouncementDao {
     val rows = MutableStateFlow<List<AnnouncementEntity>>(emptyList())
 
-    override fun observeAll(): Flow<List<AnnouncementEntity>> = rows
+    /** Mirrors the LIMIT-100 window of the real query. */
+    override fun observeAll(): Flow<List<AnnouncementEntity>> = rows.map { list -> list.take(100) }
+
+    override suspend fun allIds(): List<String> = rows.value.map { it.id }
+
+    override suspend fun latestFunded(): AnnouncementEntity? =
+        rows.value.filter { it.id.startsWith("faucet:funded:") }.maxByOrNull { it.publishedAtEpochMs }
 
     override fun observeUnseenCount(): Flow<Int> = rows.map { list -> list.count { !it.seen } }
 

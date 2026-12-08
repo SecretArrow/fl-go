@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.secretarrow.flgo.core.FlCoreException
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.data.db.ActivityEventDao
+import com.secretarrow.flgo.core.data.db.FaucetClaimEntity
 import com.secretarrow.flgo.core.data.db.FlDatabase
 import com.secretarrow.flgo.core.data.db.WalletAccountEntity
 import com.secretarrow.flgo.core.data.db.WalletDao
@@ -18,6 +19,7 @@ import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
 import com.secretarrow.flgo.testing.newTestDataStore
 import com.secretarrow.flgo.testing.testBalance
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -58,7 +60,7 @@ class WalletRepositoryImplTest {
         walletDao = db.walletDao()
         activityDao = db.activityEventDao()
         dataStore = newTestDataStore("wallet-room")
-        repo = WalletRepositoryImpl(walletDao, bridge, vault, dataStore, activityDao)
+        repo = WalletRepositoryImpl(walletDao, bridge, vault, dataStore, activityDao, db, Dispatchers.Unconfined)
     }
 
     @After
@@ -184,6 +186,31 @@ class WalletRepositoryImplTest {
         }
 
     @Test
+    fun `delete also removes the faucet claim history of the account`() =
+        runTest {
+            val account = repo.createWallet("Main", 12)
+            db.faucetClaimDao().insert(
+                FaucetClaimEntity(
+                    accountId = account.id,
+                    address = account.address,
+                    nonce = "0xabc",
+                    signatureHex = "ff00",
+                    requestedAtEpochMs = 0L,
+                    outcomeKind = "Granted",
+                    amountFlop = 10,
+                ),
+            )
+            assertEquals(1, db.faucetClaimDao().countForAccount(account.id))
+
+            repo.delete(account.id)
+
+            assertNull(walletDao.get(account.id))
+            assertNull(walletDao.getSecret(account.id))
+            assertEquals(0, db.faucetClaimDao().countForAccount(account.id))
+            assertTrue(activityDao.observeRecent().first().isEmpty())
+        }
+
+    @Test
     fun `refreshBalance caches the fresh balance on the wallet row`() =
         runTest {
             val account = repo.createWallet("Main", 12)
@@ -249,6 +276,17 @@ class WalletRepositoryImplTest {
                 repo.createWallets(996, 12, "Batch")
             }
             assertEquals(5, repo.walletCount())
+        }
+
+    @Test
+    fun `createWallet refuses beyond the hard cap too`() =
+        runTest {
+            prefillWallets(WalletRepository.MAX_WALLETS)
+
+            assertFlCoreFailure("Wallet limit reached (1000); remaining allowance: 0") {
+                repo.createWallet("One too many", 12)
+            }
+            assertEquals(WalletRepository.MAX_WALLETS, repo.walletCount())
         }
 
     @Test

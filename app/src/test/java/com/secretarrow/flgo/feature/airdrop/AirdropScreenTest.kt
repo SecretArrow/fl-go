@@ -41,6 +41,7 @@ import com.secretarrow.flgo.testing.FakeStatsRepository
 import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.HiltTestActivity
 import com.secretarrow.flgo.testing.RecordingNav
+import com.secretarrow.flgo.testing.networkError
 import com.secretarrow.flgo.testing.testCampaign
 import com.secretarrow.flgo.testing.testTask
 import dagger.hilt.android.testing.BindValue
@@ -206,6 +207,22 @@ class AirdropScreenTest {
 
         composeRule.waitUntil(5_000) { "create-wallet" in nav.opened }
         assertEquals(listOf("create-wallet"), nav.opened)
+    }
+
+    @Test
+    fun airdropScreen_showsAnInlineRetryBannerWhenRefreshFails() {
+        fakeFaucet.refreshStatusError = networkError()
+        composeRule.setContent { FlTheme { AirdropScreen(nav) } }
+
+        // The failed pull is never silent: the banner sits at the top of the list.
+        waitForText("Couldn't refresh")
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
+        composeRule.onNodeWithText("Dismiss").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Dismiss").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Couldn't refresh", substring = true).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test

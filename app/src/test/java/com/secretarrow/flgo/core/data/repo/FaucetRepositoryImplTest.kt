@@ -191,9 +191,31 @@ class FaucetRepositoryImplTest {
             assertEquals(1, claimDao.observeAll().first().size)
             assertEquals(1, activityRepository.recorded.size)
             assertEquals("Faucet claim refused: Per-wallet 24h cooldown active", activityRepository.recorded.single().detail)
-            // A refusal schedules no follow-up and leaves the cached state untouched.
-            assertTrue(retryScheduler.scheduled.isEmpty())
+            // The refusal still books the cooldown-end ready check so the
+            // auto-claim loop resumes when the window opens, and leaves the
+            // cached state untouched.
+            assertEquals(listOf(cooledState.lastClaimAtEpochMs + DAY_MS), retryScheduler.scheduled)
             assertEquals(cooledState, storedClaimState())
+        }
+
+    @Test
+    fun `a local refusal without a retry window schedules a bounded fallback ready check`() =
+        runTest {
+            insertWalletRow()
+            bridge.faucetStatusV2Result = openSnapshot().copy(funded = false)
+            repo.refreshStatus()
+
+            val before = System.currentTimeMillis()
+            val record = repo.claim(ACCOUNT_ID)
+
+            assertEquals("Faucet is out of funds — wait for a refill", record.message)
+            // Out of funds carries no waitable window — the fallback keeps the
+            // auto-claim loop alive inside the 15–60 min band.
+            val scheduledAt = requireNotNull(retryScheduler.scheduled.single())
+            assertTrue(
+                "expected a 15–60 min fallback, got $scheduledAt",
+                scheduledAt >= before + FALLBACK_MIN_MS && scheduledAt <= before + FALLBACK_MAX_MS,
+            )
         }
 
     @Test
@@ -269,10 +291,12 @@ class FaucetRepositoryImplTest {
             assertEquals("agent_daily_cap", record.reason)
             assertEquals(nextEligible, record.nextEligibleAtEpochMs)
             assertTrue(record.reconciled)
-            // The wallet state stores the next window instead of a cooldown end.
+            // The wallet state stores the next window instead of a cooldown end,
+            // and a refusal never arms the per-wallet 24h cooldown itself.
             val state = storedClaimState()
             assertEquals("Refused", state.lastOutcomeKind)
             assertEquals(nextEligible, state.nextEligibleAtEpochMs)
+            assertEquals("only a Granted outcome starts the cooldown", 0L, state.lastClaimAtEpochMs)
             assertEquals(0L, state.lifetimeGrantedFlop)
             assertEquals(1, state.claimCount)
             // The ready check is scheduled at the server-provided next window
@@ -282,6 +306,26 @@ class FaucetRepositoryImplTest {
                 "expected $scheduledAt within [$nextEligible, ${nextEligible + JITTER_MAX_MS}]",
                 scheduledAt >= nextEligible && scheduledAt <= nextEligible + JITTER_MAX_MS,
             )
+        }
+
+    @Test
+    fun `a refused server outcome does not arm the per-wallet cooldown`() =
+        runTest {
+            insertWalletRow()
+            repo.refreshStatus()
+            bridge.faucetClaimSignedResult =
+                FaucetClaimV2Result(kind = ClaimOutcomeKind.Refused, reason = "rate_limited", message = "slow down", httpStatus = 429)
+
+            val record = repo.claim(ACCOUNT_ID)
+
+            assertEquals(ClaimOutcomeKind.Refused, record.kind)
+            val state = storedClaimState()
+            assertEquals("Refused", state.lastOutcomeKind)
+            assertEquals("only a Granted outcome may start the 24h cooldown", 0L, state.lastClaimAtEpochMs)
+            // The wallet is immediately ready again — a refused attempt must
+            // never mask the server-mandated retry windows for a full day.
+            val eligibility = repo.claimEligibility(ACCOUNT_ID)
+            assertTrue("a refusal must not arm the per-wallet cooldown", eligibility.eligible)
         }
 
     @Test
@@ -547,6 +591,8 @@ class FaucetRepositoryImplTest {
         const val DAY_MS = 86_400_000L
         const val JITTER_MAX_MS = 120_000L
         const val RECONCILE_ONCE_DELAY_MS = 300_000L
+        const val FALLBACK_MIN_MS = 15L * 60 * 1_000
+        const val FALLBACK_MAX_MS = 60L * 60 * 1_000
     }
 }
 

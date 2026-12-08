@@ -9,6 +9,7 @@ import com.secretarrow.flgo.core.data.model.TaskState
 import com.secretarrow.flgo.testing.testAccount
 import com.secretarrow.flgo.testing.testBalance
 import com.secretarrow.flgo.testing.testFaucetStatus
+import com.secretarrow.flgo.testing.testFaucetStatusSnapshot
 import com.secretarrow.flgo.testing.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +36,7 @@ class AiContextTest {
 
     @Test
     fun `prompt degrades to a caution line when the guide is unavailable`() {
-        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, null)
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, faucet = null)
         assertTrue(prompt.contains("The bundled guide is unavailable; rely on general FLOP knowledge and stay cautious."))
         assertFalse(prompt.contains("Guide updated"))
     }
@@ -57,7 +58,7 @@ class AiContextTest {
                     steps = listOf(GuideStep(title = "Step B", body = "Body B")),
                 ),
             )
-        val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, null)
+        val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, faucet = null)
         assertTrue(prompt.contains("(Guide updated 2026-12-08)"))
         assertTrue(prompt.contains("- What is the FLOP Network?: FLOP Network is a public testnet."))
         assertTrue(prompt.contains("- How to join: Follow the steps in the app."))
@@ -74,7 +75,7 @@ class AiContextTest {
             ).map { (id, done) ->
                 testTask(id = id, category = TaskCategory.Daily, title = "Task $id") to TaskState(taskId = id, done = done)
             }
-        val prompt = AiContext.buildSystemPrompt(null, tasks, null, null)
+        val prompt = AiContext.buildSystemPrompt(null, tasks, null, faucet = null)
         assertTrue(prompt.contains("User progress: 1 of 3 airdrop tasks done."))
         assertTrue(prompt.contains("Remaining tasks: Task daily-1; Task daily-2."))
     }
@@ -82,7 +83,7 @@ class AiContextTest {
     @Test
     fun `prompt says all done when no task is left`() {
         val tasks = listOf("a", "b").map { testTask(id = it) to TaskState(taskId = it, done = true) }
-        val prompt = AiContext.buildSystemPrompt(null, tasks, null, null)
+        val prompt = AiContext.buildSystemPrompt(null, tasks, null, faucet = null)
         assertTrue(prompt.contains("User progress: 2 of 2 airdrop tasks done."))
         assertTrue(prompt.contains("Remaining tasks: none — all done."))
     }
@@ -90,20 +91,20 @@ class AiContextTest {
     @Test
     fun `prompt includes the shortened wallet address and free balance`() {
         val account = testAccount().copy(balance = testBalance(freeFlop = "12.5"))
-        val prompt = AiContext.buildSystemPrompt(null, emptyList(), account, null)
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), account, faucet = null)
         assertTrue(prompt.contains("User wallet: 5Grwma…CdEfGh (balance 12.5 FLOP)."))
     }
 
     @Test
     fun `prompt treats a wallet without balance as zero FLOP`() {
         val account = testAccount(balance = null)
-        val prompt = AiContext.buildSystemPrompt(null, emptyList(), account, null)
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), account, faucet = null)
         assertTrue(prompt.contains("User wallet: 5Grwma…CdEfGh (balance 0 FLOP)."))
     }
 
     @Test
     fun `prompt suggests creating a wallet when there is none`() {
-        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, null)
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, faucet = null)
         assertTrue(prompt.contains("User wallet: none created or imported yet — suggest creating one in the Wallet tab."))
     }
 
@@ -122,7 +123,26 @@ class AiContextTest {
 
     @Test
     fun `prompt marks the faucet unavailable without a status`() {
-        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, null)
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, faucet = null)
+        assertTrue(prompt.contains("Faucet: status unavailable (the device may be offline)."))
+    }
+
+    @Test
+    fun `prompt summarizes the cached faucet snapshot the same way`() {
+        val snapshot = testFaucetStatusSnapshot(status = "ok")
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, faucetSnapshot = snapshot)
+        assertTrue(
+            prompt.contains(
+                "Faucet: ok; grant 1 FLOP, refill 10 FLOP, " +
+                    "daily cap 4/500 FLOP used, " +
+                    "minimum refill spend 0.5 FLOP, cooldown 86400 seconds.",
+            ),
+        )
+    }
+
+    @Test
+    fun `prompt marks the faucet unavailable without a cached snapshot`() {
+        val prompt = AiContext.buildSystemPrompt(null, emptyList(), null, faucetSnapshot = null)
         assertTrue(prompt.contains("Faucet: status unavailable (the device may be offline)."))
     }
 

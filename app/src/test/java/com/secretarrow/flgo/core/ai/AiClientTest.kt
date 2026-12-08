@@ -5,10 +5,13 @@ import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.AiProviderType
 import com.secretarrow.flgo.core.data.model.AiRole
 import com.secretarrow.flgo.core.net.FlHttp
+import java.io.IOException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,12 +78,149 @@ class AiClientTest {
     fun `chat response without choices fails clearly`() {
         val client = AiClient(FlHttp())
         val error =
-            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            assertThrows(IllegalStateException::class.java) {
                 client.parseChatResponse("""{"model":"m","choices":[]}""")
             }
         assertTrue(error.message.orEmpty().contains("no choices"))
-        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+        assertThrows(IllegalStateException::class.java) {
             client.parseChatResponse("not json")
+        }
+    }
+
+    @Test
+    fun `a JSON array content is concatenated from its text parts`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseChatResponse(
+                """
+                {"model":"m","choices":[{"message":{"role":"assistant","content":[
+                  {"type":"text","text":"Hello "},
+                  {"type":"text","text":"world"}
+                ]}}]}
+                """.trimIndent(),
+            )
+        assertEquals("Hello world", result.content)
+    }
+
+    @Test
+    fun `tool chat content parts are concatenated too`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseToolChatResponse(
+                """
+                {"model":"m","choices":[{"message":{"role":"assistant","content":[
+                  {"type":"text","text":"Faucet "},
+                  {"type":"text","text":"status follows"}
+                ]}}]}
+                """.trimIndent(),
+            )
+        assertFalse(result.hasToolCalls)
+        assertEquals("Faucet status follows", result.content)
+    }
+
+    @Test
+    fun `content null falls back to reasoning_content`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseToolChatResponse(
+                """
+                {"model":"deepseek-r1","choices":[{"message":{"role":"assistant","content":null,
+                "reasoning_content":"The faucet grants 1 FLOP."}}]}
+                """.trimIndent(),
+            )
+        assertEquals("", result.content)
+        assertEquals("The faucet grants 1 FLOP.", result.reasoning)
+    }
+
+    @Test
+    fun `reasoning is read as the fallback when reasoning_content is absent`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseToolChatResponse(
+                """
+                {"model":"qwq","choices":[{"message":{"role":"assistant","content":null,
+                "reasoning":"Refill grants 10 FLOP."}}]}
+                """.trimIndent(),
+            )
+        assertEquals("", result.content)
+        assertEquals("Refill grants 10 FLOP.", result.reasoning)
+    }
+
+    @Test
+    fun `plain chat response answers from reasoning_content when content is null`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseChatResponse(
+                """
+                {"model":"deepseek-r1","choices":[{"message":{"role":"assistant","content":null,
+                "reasoning_content":"The answer is 42."}}]}
+                """.trimIndent(),
+            )
+        assertEquals("The answer is 42.", result.content)
+    }
+
+    @Test
+    fun `tool calls with a missing or null id are synthesized instead of dropped`() {
+        val client = AiClient(FlHttp())
+        val result =
+            client.parseToolChatResponse(
+                """
+                {"model":"m","choices":[{"message":{"role":"assistant","content":null,
+                "tool_calls":[
+                  {"type":"function","function":{"name":"get_faucet_status","arguments":"{}"}},
+                  {"id":null,"type":"function","function":{"name":"get_claim_history","arguments":"{}"}}
+                ]}}]}
+                """.trimIndent(),
+            )
+        assertEquals(listOf("call_0", "call_1"), result.toolCalls.map { it.id })
+        assertEquals(listOf("get_faucet_status", "get_claim_history"), result.toolCalls.map { it.name })
+        assertEquals(listOf("{}", "{}"), result.toolCalls.map { it.arguments })
+    }
+
+    @Test
+    fun `blank final content without tool calls fails with a typed error`() {
+        val client = AiClient(FlHttp())
+        val error =
+            assertThrows(AiEmptyAnswerException::class.java) {
+                client.parseToolChatResponse("""{"model":"m","choices":[{"message":{"role":"assistant","content":null}}]}""")
+            }
+        assertTrue(error.message.orEmpty().contains("empty answer"))
+        assertThrows(AiEmptyAnswerException::class.java) {
+            client.parseChatResponse("""{"model":"m","choices":[{"message":{"role":"assistant","content":""}}]}""")
+        }
+    }
+
+    @Test
+    fun `chat POSTs are not retried on transport failures`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
+        server.enqueue(MockResponse.Builder().code(200).body("""{"choices":[{"message":{"content":"ok"}}]}""").build())
+        try {
+            val client = AiClient(FlHttp())
+            assertThrows(IOException::class.java) {
+                client.chat(config.copy(baseUrl = server.url("/v1").toString()), listOf(AiMessage(AiRole.User, "hi")))
+            }
+            // One attempt only: a re-sent generation would spend the tokens twice.
+            assertEquals(1, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `models GET keeps the transport retry`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
+        server.enqueue(MockResponse.Builder().code(200).body("""{"data":[{"id":"model-a"}]}""").build())
+        try {
+            val client = AiClient(FlHttp())
+            val models = client.models(config.copy(baseUrl = server.url("/v1").toString()))
+            assertEquals(listOf("model-a"), models)
+            assertEquals(2, server.requestCount) // the GET was retried once
+        } finally {
+            server.close()
         }
     }
 
@@ -157,7 +297,7 @@ class AiClientTest {
         try {
             val client = AiClient(FlHttp())
             val error =
-                org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                assertThrows(IllegalStateException::class.java) {
                     client.chat(config.copy(baseUrl = server.url("/v1").toString()), listOf(AiMessage(AiRole.User, "hi")))
                 }
             assertTrue(error.message.orEmpty().contains("HTTP 401"))
@@ -308,7 +448,7 @@ class AiClientTest {
         try {
             val client = AiClient(FlHttp())
             val error =
-                org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                assertThrows(IllegalStateException::class.java) {
                     client.chatWithTools(
                         config.copy(baseUrl = server.url("/v1").toString()),
                         listOf(ToolLoopMessage.Plain(AiRole.User, "hi")),

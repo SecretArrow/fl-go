@@ -44,7 +44,7 @@ class AiContextAssetsTest {
     @Test
     fun `bundled guide feeds section titles into the system prompt`() {
         val guide = AiContext.loadGuide(ApplicationProvider.getApplicationContext())!!
-        val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, null)
+        val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, faucet = null)
         assertTrue(prompt.contains("(Guide updated 2026-12-08)"))
         assertTrue(prompt.contains("- What is FLOP?:"))
         assertTrue(prompt.contains("- Safety and anti-sybil rules:"))

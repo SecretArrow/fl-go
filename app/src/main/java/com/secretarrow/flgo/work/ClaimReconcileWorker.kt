@@ -24,8 +24,9 @@ class ClaimReconcileWorker
         private val faucetRepo: FaucetRepository,
     ) : CoroutineWorker(appContext, params) {
         override suspend fun doWork(): Result {
-            runCatching { faucetRepo.reconcile() }
-            runCatching { faucetRepo.refreshStatus() }
+            // runSuspendCatching (not runCatching): cancellation must propagate.
+            runSuspendCatching { faucetRepo.reconcile() }
+            runSuspendCatching { faucetRepo.refreshStatus() }
             return Result.success()
         }
 

@@ -86,4 +86,8 @@ interface FaucetClaimDao {
 
     @Query("SELECT * FROM faucet_claim WHERE accountId = :accountId ORDER BY requestedAtEpochMs DESC LIMIT 1")
     suspend fun latestForAccount(accountId: String): FaucetClaimEntity?
+
+    /** Removes every claim attempt of one account (wallet delete cascade). */
+    @Query("DELETE FROM faucet_claim WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
 }

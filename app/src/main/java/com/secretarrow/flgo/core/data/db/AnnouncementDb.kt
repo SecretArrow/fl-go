@@ -35,6 +35,19 @@ interface AnnouncementDao {
     @Query("SELECT * FROM announcement ORDER BY publishedAtEpochMs DESC LIMIT 100")
     fun observeAll(): Flow<List<AnnouncementEntity>>
 
+    /**
+     * Uncapped id list — the dedupe basis for refresh. [observeAll] is a
+     * LIMIT-100 window, so deriving the known set from it would re-upsert
+     * stable older ids with seen=false forever once the table outgrows the
+     * window (an endless re-alert loop).
+     */
+    @Query("SELECT id FROM announcement")
+    suspend fun allIds(): List<String>
+
+    /** Latest stored `faucet:funded:` row, or null before the first funded event. */
+    @Query("SELECT * FROM announcement WHERE id LIKE 'faucet:funded:%' ORDER BY publishedAtEpochMs DESC LIMIT 1")
+    suspend fun latestFunded(): AnnouncementEntity?
+
     @Query("SELECT COUNT(*) FROM announcement WHERE seen = 0")
     fun observeUnseenCount(): Flow<Int>
 

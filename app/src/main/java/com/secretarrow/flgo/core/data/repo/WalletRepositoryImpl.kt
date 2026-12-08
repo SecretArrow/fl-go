@@ -4,12 +4,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.room.withTransaction
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.FlCoreException
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.crypto.WalletKeys
 import com.secretarrow.flgo.core.data.db.ActivityEventDao
 import com.secretarrow.flgo.core.data.db.ActivityEventEntity
+import com.secretarrow.flgo.core.data.db.FlDatabase
 import com.secretarrow.flgo.core.data.db.WalletAccountEntity
 import com.secretarrow.flgo.core.data.db.WalletDao
 import com.secretarrow.flgo.core.data.db.WalletSecretEntity
@@ -17,13 +19,16 @@ import com.secretarrow.flgo.core.data.model.AccountBalance
 import com.secretarrow.flgo.core.data.model.DidKey
 import com.secretarrow.flgo.core.data.model.FaucetClaimState
 import com.secretarrow.flgo.core.data.model.WalletAccount
+import com.secretarrow.flgo.di.IoDispatcher
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -47,9 +52,11 @@ private val WHITESPACE = Regex("\\s+")
  *
  * Batch creation generates one fresh BIP39 mnemonic per wallet, inserts each
  * wallet in its own transaction, yields between chunks so the caller can
- * cancel, and never steals the active wallet. No Android UI dependencies:
- * the Room DAOs, vault, bridge and DataStore are injectable, so the class is
- * fully unit-testable with fakes.
+ * cancel, and never steals the active wallet. Heavy crypto (BIP39 derivation,
+ * sr25519 point math) and the vault (Android Keystore) run on the injected
+ * [IoDispatcher] — never on the caller's (Main) dispatcher. No Android UI
+ * dependencies: the Room database, vault, bridge and DataStore are injectable,
+ * so the class is fully unit-testable with fakes.
  */
 @Singleton
 class WalletRepositoryImpl
@@ -60,6 +67,8 @@ class WalletRepositoryImpl
         private val vault: CryptoVault,
         private val dataStore: DataStore<Preferences>,
         private val activityDao: ActivityEventDao,
+        private val db: FlDatabase,
+        @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : WalletRepository {
         override val accounts: Flow<List<WalletAccount>> =
             walletDao.observeAll().map { rows -> rows.map { it.toModel() } }
@@ -74,6 +83,15 @@ class WalletRepositoryImpl
             name: String,
             words: Int,
         ): WalletAccount {
+            // Same hard cap as the batch path — a single create must not
+            // bypass the multi-wallet limit.
+            val existing = walletDao.count()
+            val allowance = WalletRepository.MAX_WALLETS - existing
+            if (allowance <= 0) {
+                throw FlCoreException(
+                    "Wallet limit reached (${WalletRepository.MAX_WALLETS}); remaining allowance: $allowance",
+                )
+            }
             val mnemonic = bridge.generateMnemonic(words)
             val account = storeAccount(name, mnemonic, words)
             setActive(account.id)
@@ -146,20 +164,29 @@ class WalletRepositoryImpl
         override suspend fun walletCount(): Int = walletDao.count()
 
         override suspend fun delete(id: String) {
-            walletDao.delete(id)
-            walletDao.deleteSecret(id)
+            // One atomic Room transaction: the account row, its secret, the
+            // activity log AND the faucet claim history disappear together, so
+            // a crash can never leave ghost claim rows or an orphaned secret.
+            db.withTransaction {
+                walletDao.delete(id)
+                walletDao.deleteSecret(id)
+                activityDao.clearForAccount(id)
+                db.faucetClaimDao().deleteForAccount(id)
+            }
+            // DataStore is a separate store and cannot join the Room
+            // transaction; the active-id cleanup happens right after.
             if (dataStore.data.first()[KEY_ACTIVE_ID] == id) {
                 dataStore.edit { prefs -> prefs.remove(KEY_ACTIVE_ID) }
             }
-            activityDao.clearForAccount(id)
         }
 
-        override suspend fun revealMnemonic(id: String): String {
-            val secret =
-                walletDao.getSecret(id)
-                    ?: throw FlCoreException("No recovery phrase stored for this account")
-            return String(vault.decrypt(secret.seedBlob), Charsets.UTF_8)
-        }
+        override suspend fun revealMnemonic(id: String): String =
+            withContext(ioDispatcher) {
+                val secret =
+                    walletDao.getSecret(id)
+                        ?: throw FlCoreException("No recovery phrase stored for this account")
+                String(vault.decrypt(secret.seedBlob), Charsets.UTF_8)
+            }
 
         override suspend fun refreshBalance(id: String): WalletAccount {
             val current = walletDao.get(id) ?: throw FlCoreException("Account not found")
@@ -178,16 +205,17 @@ class WalletRepositoryImpl
 
         override suspend fun getAccount(id: String): WalletAccount? = walletDao.get(id)?.toModel()
 
-        override suspend fun did(id: String): DidKey {
-            walletDao.getSecret(id)?.didBlob?.let { blob ->
-                runCatching {
-                    json.decodeFromString<DidKey>(String(vault.decrypt(blob), Charsets.UTF_8))
-                }.getOrNull()?.let { return it }
+        override suspend fun did(id: String): DidKey =
+            withContext(ioDispatcher) {
+                walletDao.getSecret(id)?.didBlob?.let { blob ->
+                    runCatching {
+                        json.decodeFromString<DidKey>(String(vault.decrypt(blob), Charsets.UTF_8))
+                    }.getOrNull()?.let { return@withContext it }
+                }
+                val key = bridge.createDid()
+                walletDao.updateDidBlob(id, vault.encrypt(json.encodeToString(key).toByteArray(Charsets.UTF_8)))
+                key
             }
-            val key = bridge.createDid()
-            walletDao.updateDidBlob(id, vault.encrypt(json.encodeToString(key).toByteArray(Charsets.UTF_8)))
-            return key
-        }
 
         override suspend fun didSign(
             id: String,
@@ -245,41 +273,44 @@ class WalletRepositoryImpl
          * Persists one new wallet account plus its vault-encrypted seed in a
          * single Room transaction and returns the stored model. The address
          * pre-check keeps the duplicate error typed (`wallet_account.address`
-         * is UNIQUE in the schema as the hard guarantee).
+         * is UNIQUE in the schema as the hard guarantee). The body runs on
+         * [ioDispatcher]: address derivation (sr25519 point math + PBKDF2) and
+         * Keystore wrapping are seconds-scale at batch size, never Main-safe.
          */
         private suspend fun storeAccount(
             name: String,
             mnemonic: String,
             wordCount: Int,
-        ): WalletAccount {
-            val address = bridge.importWallet(mnemonic)
-            if (walletDao.getByAddress(address) != null) {
-                throw FlCoreException("This wallet is already on this device")
+        ): WalletAccount =
+            withContext(ioDispatcher) {
+                val address = bridge.importWallet(mnemonic)
+                if (walletDao.getByAddress(address) != null) {
+                    throw FlCoreException("This wallet is already on this device")
+                }
+                // The pure-Kotlin core derives the sr25519 public key locally, so
+                // the row stores the real key; a phrase the local derivation cannot
+                // read still yields a usable wallet with an empty key.
+                val publicKeyHex =
+                    runCatching { WalletKeys.importWallet(mnemonic).publicKeyHex }.getOrDefault("")
+                val id = UUID.randomUUID().toString()
+                val entity =
+                    WalletAccountEntity(
+                        id = id,
+                        name = name.trim().ifBlank { "Account ${walletDao.count() + 1}" },
+                        address = address,
+                        publicKeyHex = publicKeyHex,
+                        mnemonicWordCount = wordCount,
+                        createdAt = System.currentTimeMillis(),
+                        orderIndex = walletDao.nextOrderIndex(),
+                    )
+                val secret =
+                    WalletSecretEntity(
+                        accountId = id,
+                        seedBlob = vault.encrypt(mnemonic.toByteArray(Charsets.UTF_8)),
+                    )
+                walletDao.insertWalletWithSecret(entity, secret)
+                entity.toModel()
             }
-            // The pure-Kotlin core derives the sr25519 public key locally, so
-            // the row stores the real key; a phrase the local derivation cannot
-            // read still yields a usable wallet with an empty key.
-            val publicKeyHex =
-                runCatching { WalletKeys.importWallet(mnemonic).publicKeyHex }.getOrDefault("")
-            val id = UUID.randomUUID().toString()
-            val entity =
-                WalletAccountEntity(
-                    id = id,
-                    name = name.trim().ifBlank { "Account ${walletDao.count() + 1}" },
-                    address = address,
-                    publicKeyHex = publicKeyHex,
-                    mnemonicWordCount = wordCount,
-                    createdAt = System.currentTimeMillis(),
-                    orderIndex = walletDao.nextOrderIndex(),
-                )
-            val secret =
-                WalletSecretEntity(
-                    accountId = id,
-                    seedBlob = vault.encrypt(mnemonic.toByteArray(Charsets.UTF_8)),
-                )
-            walletDao.insertWalletWithSecret(entity, secret)
-            return entity.toModel()
-        }
 
         /**
          * Small batches (≤ [PER_WALLET_ACTIVITY_LIMIT]) log one WALLET_CREATED

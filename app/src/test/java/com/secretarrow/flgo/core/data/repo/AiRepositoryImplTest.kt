@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.secretarrow.flgo.core.FlCoreException
 import com.secretarrow.flgo.core.ai.AiClient
+import com.secretarrow.flgo.core.ai.AiEmptyAnswerException
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.data.model.AiMessage
 import com.secretarrow.flgo.core.data.model.AiProviderType
@@ -395,6 +396,206 @@ class AiRepositoryImplTest {
             } finally {
                 server.close()
             }
+        }
+
+    @Test
+    fun `reasoning_content answers when the model returns null content`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(
+                ok(
+                    """{"model":"deepseek-r1","choices":[{"message":{"role":"assistant","content":null,
+                    "reasoning_content":"The faucet grants 1 FLOP per claim."}}]}""".trimIndent(),
+                ),
+            )
+            faucetRepo.statusFlow.value = testFaucetStatusSnapshot()
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                val updated = toolsRepo.send(session.id, "How much does the faucet grant?")
+
+                // The reasoning text becomes the answer instead of an empty bubble.
+                assertEquals("The faucet grants 1 FLOP per claim.", updated.messages.last().content)
+                assertEquals(1, server.requestCount)
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun `a blank final answer fails typed and keeps only the user message`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(ok("""{"model":"m","choices":[{"message":{"role":"assistant","content":null}}]}"""))
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                try {
+                    toolsRepo.send(session.id, "hello")
+                    error("expected AiEmptyAnswerException")
+                } catch (expected: AiEmptyAnswerException) {
+                    assertTrue(expected.message.orEmpty().contains("empty answer"))
+                }
+
+                // The user turn was persisted before the request; no empty
+                // assistant message was persisted afterwards.
+                val stored = chatSessionDao.get(session.id)!!
+                val messages = json.decodeFromString<List<AiMessage>>(stored.messagesJson)
+                assertEquals(listOf(AiRole.User), messages.map { it.role })
+                assertEquals("hello", messages.single().content)
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun `a tool call without an id is synthesized and still executes`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(
+                ok(
+                    """{"model":"test-model","choices":[{"message":{"role":"assistant","content":null,
+                    "tool_calls":[{"type":"function","function":{"name":"get_faucet_status","arguments":"{}"}}]}}]}""".trimIndent(),
+                ),
+            )
+            server.enqueue(ok(assistantTextResponse("The faucet is open.")))
+            faucetRepo.statusFlow.value = testFaucetStatusSnapshot()
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                val updated = toolsRepo.send(session.id, "faucet?")
+
+                assertEquals("The faucet is open.", updated.messages.last().content)
+                assertEquals(2, server.requestCount)
+                server.takeRequest() // the tool-call round
+                val second = server.takeRequest().body!!.utf8()
+                assertTrue(second.contains("\"tool_call_id\":\"call_0\""))
+                assertTrue(toolMessageContent(second).contains("\"status\":\"ok\"")) // the tool ran despite the missing id
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun `a non-tool rejection propagates instead of degrading to tool-less chat`() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .code(400)
+                    .body("""{"error":"this model's maximum context length is exceeded"}""")
+                    .build(),
+            )
+            try {
+                val toolsRepo = repoWithToolClient(server)
+                toolsRepo.saveConfig(toolConfig(server))
+                val session = toolsRepo.newSession()
+
+                try {
+                    toolsRepo.send(session.id, "hello")
+                    error("expected IllegalStateException")
+                } catch (expected: IllegalStateException) {
+                    assertTrue(expected.message.orEmpty().contains("maximum context length"))
+                }
+                assertEquals(1, server.requestCount) // no silent tool-less retry
+                assertTrue(bridge.aiChatCalls.isEmpty()) // the real error was not masked
+            } finally {
+                server.close()
+            }
+        }
+
+    @Test
+    fun `the resent transcript is capped, keeping the newest turn and system prompt`() =
+        runTest {
+            repo.saveConfig(testAiProviderConfig(id = "cfg-1"))
+            val big = "x".repeat(20_000)
+            val session =
+                ChatSession(
+                    id = "long-session",
+                    title = "New chat",
+                    createdAt = 0L,
+                    messages =
+                        listOf(
+                            AiMessage(role = AiRole.User, content = "old question " + big),
+                            AiMessage(role = AiRole.Assistant, content = "old answer " + big),
+                            AiMessage(role = AiRole.User, content = "recent question " + big),
+                            AiMessage(role = AiRole.Assistant, content = "recent answer " + big),
+                        ),
+                )
+            chatSessionDao.upsert(
+                com.secretarrow.flgo.core.data.db.ChatSessionEntity(
+                    id = session.id,
+                    title = session.title,
+                    createdAt = session.createdAt,
+                    messagesJson = json.encodeToString(session.messages),
+                ),
+            )
+
+            repo.send("long-session", "newest question")
+
+            val (_, messages) = bridge.aiChatCalls.single()
+            assertEquals(AiRole.System, messages.first().role)
+            assertTrue(messages.first().content.contains("You are FL Assistant"))
+            assertEquals(AiRole.User, messages.last().role)
+            assertEquals("newest question", messages.last().content)
+            // 4 x ~20k chars exceed the 24k budget: only the newest history turn fits.
+            assertEquals(listOf(AiRole.System, AiRole.Assistant, AiRole.User), messages.map { it.role })
+            assertTrue(messages[1].content.startsWith("recent answer"))
+            assertTrue(messages.none { it.content.contains("old question") })
+            assertTrue(messages.none { it.content.contains("recent question") })
+        }
+
+    @Test
+    fun `capTranscript keeps the newest turn even when it alone exceeds the budget`() {
+        val oldest = AiMessage(role = AiRole.User, content = "a".repeat(30_000))
+        val newest = AiMessage(role = AiRole.Assistant, content = "b".repeat(30_000))
+
+        assertEquals(listOf(newest), AiRepositoryImpl.capTranscript(listOf(oldest, newest)))
+        val small = listOf(oldest.copy(content = "short"), newest.copy(content = "tiny"))
+        assertEquals(small, AiRepositoryImpl.capTranscript(small)) // under budget: unchanged
+    }
+
+    @Test
+    fun `the system prompt uses the cached faucet snapshot without a bridge call`() =
+        runTest {
+            repo.saveConfig(testAiProviderConfig(id = "cfg-1"))
+            faucetRepo.statusFlow.value = testFaucetStatusSnapshot(status = "ok")
+            val session = repo.newSession()
+
+            repo.send(session.id, "hello")
+
+            assertTrue(bridge.faucetStatusCalls.isEmpty()) // no blocking network call per send
+            val (_, messages) = bridge.aiChatCalls.single()
+            assertTrue(
+                messages.first().content.contains(
+                    "Faucet: ok; grant 1 FLOP, refill 10 FLOP, daily cap 4/500 FLOP used, " +
+                        "minimum refill spend 0.5 FLOP, cooldown 86400 seconds.",
+                ),
+            )
+        }
+
+    @Test
+    fun `the system prompt falls back to the bridge faucet status when nothing is cached`() =
+        runTest {
+            repo.saveConfig(testAiProviderConfig(id = "cfg-1"))
+            val session = repo.newSession()
+
+            repo.send(session.id, "hello")
+
+            assertEquals(1, bridge.faucetStatusCalls.size)
+            val (_, messages) = bridge.aiChatCalls.single()
+            assertTrue(messages.first().content.contains("Faucet: running; grant 10 FLOP"))
         }
 
     /**

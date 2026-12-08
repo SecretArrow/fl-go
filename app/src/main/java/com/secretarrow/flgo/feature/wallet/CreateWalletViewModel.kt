@@ -9,6 +9,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -40,9 +41,12 @@ class CreateWalletViewModel
 
         init {
             viewModelScope.launch {
-                walletRepo.accounts.collect { accounts ->
-                    state.update { it.copy(existingCount = accounts.size) }
-                }
+                walletRepo.accounts
+                    // A DataStore/Room read failure must not crash the scope.
+                    .catch { emit(emptyList()) }
+                    .collect { accounts ->
+                        state.update { it.copy(existingCount = accounts.size) }
+                    }
             }
         }
 

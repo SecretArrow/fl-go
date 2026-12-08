@@ -59,13 +59,15 @@ class FaucetReadyWorkerGateTest {
         }
 
     @Test
-    fun `a failing eligibility check skips the auto-claim safely`() =
+    fun `a transport-failing eligibility check retries without a claim POST`() =
         runTest {
             faucetRepo.claimEligibilityError = networkError()
 
             val result = readyWorker().doWork()
 
-            assertEquals(ListenableWorker.Result.success(), result)
+            // Transport failure: the check is retried (never consumed) and no
+            // user-facing notification fires.
+            assertEquals(ListenableWorker.Result.retry(), result)
             assertEquals(listOf("active"), faucetRepo.claimEligibilityCalls)
             assertTrue(faucetRepo.claimCalls.isEmpty())
             assertTrue(recorder.faucetGrantedCalls.isEmpty())

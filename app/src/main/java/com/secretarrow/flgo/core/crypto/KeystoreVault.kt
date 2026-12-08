@@ -66,23 +66,34 @@ class KeystoreVault
                 }.doFinal(cipherText)
         }
 
-        private fun masterKey(): SecretKey {
-            val ks = KeyStore.getInstance(PROVIDER).apply { load(null) }
-            (ks.getKey(MASTER_ALIAS, null) as? SecretKey)?.let { return it }
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
-            generator.init(
-                KeyGenParameterSpec
-                    .Builder(
-                        MASTER_ALIAS,
-                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT or
-                            KeyProperties.PURPOSE_WRAP_KEY,
-                    ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build(),
-            )
-            return generator.generateKey()
-        }
+        /**
+         * Returns the master key, generating it on first use. The lookup +
+         * generation critical section is guarded by a lock on the singleton:
+         * two concurrent first-use callers would both generate a key and
+         * AndroidKeyStore would silently REPLACE the alias, leaving every blob
+         * wrapped under the losing key permanently undecryptable (seed loss).
+         * The section is a single Keystore lookup/generation, so a plain
+         * `synchronized` block is fast enough and keeps the function
+         * non-suspend (all callers are non-suspending).
+         */
+        private fun masterKey(): SecretKey =
+            synchronized(this) {
+                val ks = KeyStore.getInstance(PROVIDER).apply { load(null) }
+                (ks.getKey(MASTER_ALIAS, null) as? SecretKey)?.let { return it }
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+                generator.init(
+                    KeyGenParameterSpec
+                        .Builder(
+                            MASTER_ALIAS,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT or
+                                KeyProperties.PURPOSE_WRAP_KEY,
+                        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build(),
+                )
+                generator.generateKey()
+            }
 
         companion object {
             private const val PROVIDER = "AndroidKeyStore"

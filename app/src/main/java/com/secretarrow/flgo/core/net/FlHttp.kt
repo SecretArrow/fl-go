@@ -15,10 +15,14 @@ import okhttp3.Response
  * Policy (contract, 2026-12-07):
  * - one shared [OkHttpClient] (HTTP/2, gzip automatic via transparency);
  * - **User-Agent**: the Chrome-Android reduced UA for all requests;
- * - timeouts: 10 s connect, 60 s total (call timeout);
+ * - timeouts: 10 s connect, 60 s total (call timeout) — AI chat generations use
+ *   [withAiTimeouts] for the long [AI_TOTAL_TIMEOUT_SECONDS] budget instead;
  * - exactly one retry when the transport itself fails (DNS / connect / TLS /
  *   read timeout). HTTP error statuses are *not* retried — callers inspect
- *   them (e.g. the captcha-gated faucet claim).
+ *   them (e.g. the captcha-gated faucet claim). Paid, non-idempotent AI chat
+ *   POSTs opt out of the transport retry through [postJson]'s
+ *   `retryOnTransportError` parameter: re-sending a lost generation response
+ *   would spend the tokens twice.
  */
 class FlHttp(
     connectTimeoutSeconds: Long = 10,
@@ -43,6 +47,27 @@ class FlHttp(
                 )
             }.build()
 
+    /**
+     * Client variant with the long timeout budget AI chat generations need
+     * (reasoning models and large prompts can easily run past 60 s). Same
+     * User-Agent, TLS and DNS setup as the shared client — only the total and
+     * read timeouts grow to [AI_TOTAL_TIMEOUT_SECONDS].
+     */
+    fun withAiTimeouts(): FlHttp =
+        FlHttp(
+            connectTimeoutSeconds = connectTimeoutSeconds,
+            totalTimeoutSeconds = AI_TOTAL_TIMEOUT_SECONDS,
+            userAgent = userAgent,
+        )
+
+    /** Total call timeout of the underlying client (exposed for tests). */
+    internal val callTimeoutSeconds: Long
+        get() = TimeUnit.MILLISECONDS.toSeconds(client.callTimeoutMillis)
+
+    /** Read timeout of the underlying client (exposed for tests). */
+    internal val readTimeoutSeconds: Long
+        get() = TimeUnit.MILLISECONDS.toSeconds(client.readTimeoutMillis)
+
     /** Sends a GET, returning the raw body text. Fails on non-2xx responses. */
     fun getText(url: String): String =
         execute(Request.Builder().url(url).get()) { response ->
@@ -50,12 +75,18 @@ class FlHttp(
             response.body?.string().orEmpty()
         }
 
-    /** Sends a POST with a JSON body, returning the raw body text. HTTP statuses are not thrown. */
+    /**
+     * Sends a POST with a JSON body, returning the raw body text. HTTP statuses
+     * are not thrown. Transport failures are retried once by default; pass
+     * `retryOnTransportError = false` for non-idempotent, paid requests (AI
+     * chat generations) where a re-send would double the spend.
+     */
     fun postJson(
         url: String,
         jsonBody: String,
         bearerToken: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        retryOnTransportError: Boolean = true,
     ): HttpResponse {
         val builder =
             Request
@@ -64,7 +95,7 @@ class FlHttp(
                 .post(jsonBody.toRequestBody(jsonMediaType))
         bearerToken?.let { builder.header("Authorization", "Bearer $it") }
         extraHeaders.forEach { (name, value) -> builder.header(name, value) }
-        return execute(builder) { response ->
+        return execute(builder, retryOnTransportError) { response ->
             val headers =
                 buildMap {
                     response.headers.names().forEach { name ->
@@ -95,21 +126,34 @@ class FlHttp(
 
     /**
      * Executes the request, retrying exactly once when the transport itself
-     * fails. HTTP error statuses are returned to the caller as-is.
+     * fails (unless [retryOnTransportError] is false). HTTP error statuses are
+     * returned to the caller as-is.
      */
     private fun <T> execute(
         builder: Request.Builder,
+        retryOnTransportError: Boolean = true,
         handler: (Response) -> T,
     ): T {
+        val maxAttempts = if (retryOnTransportError) 2 else 1
         var lastError: String = ""
-        for (attempt in 1..2) {
+        for (attempt in 1..maxAttempts) {
             try {
                 client.newCall(builder.build()).execute().use { response -> return handler(response) }
             } catch (e: IOException) {
-                lastError = "network error (attempt $attempt/2): ${e.message ?: e.javaClass.simpleName}"
+                lastError =
+                    "network error (attempt $attempt/$maxAttempts): ${e.message ?: e.javaClass.simpleName}"
             }
         }
         throw IOException(lastError)
+    }
+
+    companion object {
+        /**
+         * Timeout budget for one AI chat/completions call: reasoning models
+         * with large prompts routinely exceed the shared 60 s plumbing, so the
+         * AI client runs on [withAiTimeouts] with this total and read timeout.
+         */
+        const val AI_TOTAL_TIMEOUT_SECONDS: Long = 300L
     }
 }
 

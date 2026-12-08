@@ -123,6 +123,37 @@ class WalletViewModelTest {
         }
 
     @Test
+    fun `confirmClaim aborts when the active wallet changed since the review`() =
+        runTest {
+            setupActiveWallet()
+            faucetRepo.eligibilityResult = testClaimEligibility(eligible = true, expectedKind = "starter")
+            val vm = WalletViewModel(walletRepo, faucetRepo, settingsRepo)
+
+            advanceUntilIdle()
+            vm.beginClaim()
+            advanceUntilIdle()
+            assertTrue(settledContent(vm).claim is ClaimFlowUi.Review)
+
+            // Wallet rows stay tappable while the review card is open: the
+            // user switches the active wallet, then confirms the stale review.
+            walletRepo.accountsFlow.value =
+                listOf(
+                    testAccount(id = "acc-1", address = TEST_ADDRESS),
+                    testAccount(id = "acc-2", name = "Other", address = "5OtherWalletAddress"),
+                )
+            walletRepo.activeIdFlow.value = "acc-2"
+            advanceUntilIdle()
+
+            vm.confirmClaim()
+            advanceUntilIdle()
+
+            val claim = settledContent(vm).claim
+            assertTrue(claim is ClaimFlowUi.Failed)
+            assertEquals("The active wallet changed — review the claim again.", (claim as ClaimFlowUi.Failed).message)
+            assertTrue(faucetRepo.claimCalls.isEmpty())
+        }
+
+    @Test
     fun `confirming the review claims for the active wallet and maps a granted outcome`() =
         runTest {
             setupActiveWallet()

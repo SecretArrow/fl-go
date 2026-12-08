@@ -23,6 +23,7 @@ import com.secretarrow.flgo.core.util.Formatters
 import com.secretarrow.flgo.work.AiNoteStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +108,8 @@ sealed interface AirdropUiState {
  * checklist with progress, ecosystem announcements with seen-state, the honest
  * local eligibility panel, reward history and the anti-abuse rules. Network data
  * (faucet status, announcements) is loaded defensively — a failing refresh only
- * surfaces as [AirdropUiState.Content.refreshError], never a dead screen.
+ * surfaces as [AirdropUiState.Content.refreshError], never a dead screen. A failed
+ * checklist write reverts its optimistic toggle and surfaces the same banner.
  */
 @HiltViewModel
 class AirdropViewModel
@@ -287,9 +289,8 @@ class AirdropViewModel
                             refreshing = context.refreshing,
                             refreshError = context.refreshError,
                         )
-                    }
-                }.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AirdropUiState.Loading)
+                    }.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AirdropUiState.Loading)
 
         /** null selects every category; switching filters clears the campaign focus. */
         fun setFilter(category: TaskCategory?) {
@@ -299,7 +300,10 @@ class AirdropViewModel
 
         /**
          * Marks a task done/undone. The UI reflects it immediately through the
-         * [pending] overlay while the repository write lands in DataStore.
+         * [pending] overlay while the repository write lands in DataStore. A
+         * failed write reverts the optimistic toggle and surfaces the inline
+         * [AirdropUiState.Content.refreshError] banner — the checkbox never
+         * silently lies about the persisted state.
          */
         fun toggleTask(
             taskId: String,
@@ -318,10 +322,25 @@ class AirdropViewModel
             viewModelScope.launch {
                 try {
                     airdropRepo.setDone(taskId, done)
+                    if (refreshState.value.error == TASK_UPDATE_ERROR) {
+                        // A successful write means the store is reachable again:
+                        // clear the stale task-failure banner (a refresh banner is
+                        // left for its own Retry/Dismiss).
+                        refreshState.value = refreshState.value.copy(error = null)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    refreshState.value = refreshState.value.copy(error = TASK_UPDATE_ERROR)
                 } finally {
                     pending.value = pending.value - taskId
                 }
             }
+        }
+
+        /** Clears the inline refresh / task-write error (the banner's Dismiss action). */
+        fun dismissRefreshError() {
+            refreshState.value = refreshState.value.copy(error = null)
         }
 
         /** Focuses a campaign's checklist: shows every category and highlights its tasks. */
@@ -370,6 +389,9 @@ class AirdropViewModel
         }
 
         companion object {
+            /** Inline-banner message when a checklist write fails (offline or store error). */
+            const val TASK_UPDATE_ERROR: String = "Could not update the task — you may be offline."
+
             /** Anti-abuse rules that must always be shown with the task list. */
             val ANTI_ABUSE_RULES: List<String> =
                 listOf(

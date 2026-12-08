@@ -45,6 +45,18 @@ class FaucetClientV2LimitsTest {
         {"network":"testnet","claimService":{"indexerReady":false},"faucet":{"status":"open","funded":true,"balanceFlop":"74439013","minBalanceFlop":"5000","dailyCap":{"limitFlop":"55000000","usedFlop":"55000000","remainingFlop":"0","window":"rolling_24h","nextFreeAt":"2026-12-09T04:00:00Z"},"pendingGrants":0,"agent":{"pools":{},"minimumRefillSpendFlop":0.5,"grantFlop":1,"cooldownSeconds":86400}},"perClient":{"ipGrantsPerDay":3}}
         """.trimIndent()
 
+    /** Live-shaped payload whose FLOP amounts ship as FRACTIONAL strings. */
+    private val fractionalLimits =
+        """
+        {"network":"testnet","faucet":{"status":"open","funded":true,"balanceFlop":"74439013.5","minBalanceFlop":"5000.0","dailyCap":{"limitFlop":"55000000.0","usedFlop":"1075421.25","remainingFlop":"53924578.75","window":"rolling_24h","nextFreeAt":null},"pendingGrants":104,"agent":{"pools":{"ordinaryStarter":{"limitFlop":"4900000.0","usedFlop":"780000.0","remainingFlop":"4120000.0","nextFreeAt":null}},"minimumRefillSpendFlop":"0.5","grantFlop":1,"claimPath":"/v1/testnet/agent-claims","cooldownSeconds":86400}},"perClient":{"ipGrantsPerDay":3}}
+        """.trimIndent()
+
+    /** A payload whose faucet object omits the dailyCap block entirely. */
+    private val noDailyCapLimits =
+        """
+        {"network":"testnet","faucet":{"status":"open","funded":true,"balanceFlop":"74439013","agent":{"grantFlop":1,"cooldownSeconds":86400}}}
+        """.trimIndent()
+
     @Test
     fun `parses the live limits fixture with the newer protocol fields`() {
         val client = clientWith(liveLimits)
@@ -105,6 +117,40 @@ class FaucetClientV2LimitsTest {
         assertNull(s.ordinaryStarterPool)
         assertNull(s.refillPool)
         assertNull(s.chatStarterPool)
+    }
+
+    @Test
+    fun `fractional flop amounts floor to whole units instead of parsing to zero`() {
+        val client = clientWith(fractionalLimits)
+
+        val s = client.status()
+
+        // A decimal point must never parse to 0 and falsely read as an
+        // exhausted budget — fractional strings floor to whole FLOP units.
+        assertEquals(74_439_013L, s.balanceFlop)
+        assertEquals(55_000_000L, s.dailyCapLimitFlop)
+        assertEquals(1_075_421L, s.dailyCapUsedFlop)
+        assertEquals(53_924_578L, s.dailyCapRemainingFlop)
+        assertEquals(4_900_000L, s.ordinaryStarterPool?.limitFlop)
+        assertEquals(4_120_000L, s.ordinaryStarterPool?.remainingFlop)
+        assertEquals(1L, s.grantFlop)
+        assertEquals(0.5, s.minimumRefillSpendFlop, 0.0)
+        assertEquals("/v1/testnet/agent-claims", s.claimPath)
+    }
+
+    @Test
+    fun `an omitted dailyCap block stays unknown instead of reporting an exhausted budget`() {
+        val client = clientWith(noDailyCapLimits)
+
+        val s = client.status()
+
+        assertEquals("open", s.status)
+        assertEquals(74_439_013L, s.balanceFlop)
+        // No dailyCap block → no advertised limit: the eligibility engine
+        // treats this as unknown and never blocks on it.
+        assertEquals(0L, s.dailyCapLimitFlop)
+        assertEquals(0L, s.dailyCapRemainingFlop)
+        assertNull(s.dailyCapNextFreeAtEpochMs)
     }
 
     @Test
