@@ -24,7 +24,9 @@ class MainActivityScenarioTest {
         // the content this smoke test inspects. Locale-independent and
         // deterministic; on real devices the dialog still appears.
         runCatching {
-            InstrumentationRegistry.getInstrumentation().uiAutomation
+            InstrumentationRegistry
+                .getInstrumentation()
+                .uiAutomation
                 .executeShellCommand(
                     "pm grant com.secretarrow.flgo android.permission.POST_NOTIFICATIONS",
                 )
