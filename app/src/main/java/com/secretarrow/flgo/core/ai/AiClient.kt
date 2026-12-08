@@ -25,7 +25,7 @@ import kotlinx.serialization.json.putJsonObject
 /*
  * OpenAI-compatible chat client types: the parsed tool-call shapes of a
  * chat response ([AiToolCall], [AiToolChatResult]) and the loop messages that
- * carry tool exchanges ([ToolLoopMessage]).
+ * carry tool exchanges ([ToolLoopM[message]).
  */
 
 /** Assistant-issued tool call in the OpenAI wire format (arguments stay a raw JSON string). */
@@ -48,7 +48,7 @@ data class AiToolChatResult(
         get() = toolCalls.isNotEmpty()
 }
 
-/** Messages of a tool-calling loop — a superset of the plain [AiMessage] turns. */
+/** Messages of a tool-calling loop — a superset of the plain [AiM[message] turns. */
 sealed interface ToolLoopMessage {
     /** Plain system/user/assistant turn. */
     data class Plain(

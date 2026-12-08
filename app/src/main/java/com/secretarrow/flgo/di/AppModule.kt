@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.KotlinFlCore
+import com.secretarrow.flgo.core.chain.AnnouncementClient
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.crypto.KeystoreVault
 import com.secretarrow.flgo.core.data.db.ActivityEventDao
@@ -19,6 +20,13 @@ import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.core.data.repo.AiRepositoryImpl
 import com.secretarrow.flgo.core.data.repo.AirdropRepository
 import com.secretarrow.flgo.core.data.repo.AirdropRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.AnnouncementRepository
+import com.secretarrow.flgo.core.data.repo.AnnouncementRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.CampaignRepository
+import com.secretarrow.flgo.core.data.repo.CampaignRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.FaucetRepository
+import com.secretarrow.flgo.core.data.repo.FaucetRepositoryImpl
+import com.secretarrow.flgo.core.data.repo.FaucetRetryScheduler
 import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import com.secretarrow.flgo.core.data.repo.SettingsRepositoryImpl
 import com.secretarrow.flgo.core.data.repo.StatsRepository
@@ -27,6 +35,8 @@ import com.secretarrow.flgo.core.data.repo.WalletRepository
 import com.secretarrow.flgo.core.data.repo.WalletRepositoryImpl
 import com.secretarrow.flgo.core.notifications.Notifier
 import com.secretarrow.flgo.core.notifications.SystemNotifier
+import com.secretarrow.flgo.core.net.FlHttp
+import com.secretarrow.flgo.work.FaucetRetrySchedulerImpl
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -76,6 +86,14 @@ object DataStoreModule {
 
     @Provides
     fun provideAnnouncementDao(db: FlDatabase): com.secretarrow.flgo.core.data.db.AnnouncementDao = db.announcementDao()
+
+    @Provides
+    @Singleton
+    fun provideFlHttp(): FlHttp = FlHttp()
+
+    @Provides
+    @Singleton
+    fun provideAnnouncementClient(http: FlHttp): AnnouncementClient = AnnouncementClient(http)
 }
 
 @Module
@@ -112,6 +130,22 @@ abstract class BindsModule {
     @Binds
     @Singleton
     abstract fun bindActivityRepository(impl: ActivityRepositoryImpl): ActivityRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindFaucetRepository(impl: FaucetRepositoryImpl): FaucetRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAnnouncementRepository(impl: AnnouncementRepositoryImpl): AnnouncementRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCampaignRepository(impl: CampaignRepositoryImpl): CampaignRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindFaucetRetryScheduler(impl: com.secretarrow.flgo.work.FaucetRetrySchedulerImpl): FaucetRetryScheduler
 
     @Binds
     @Singleton

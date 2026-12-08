@@ -5,7 +5,7 @@ package com.secretarrow.flgo.core.crypto
  * 2.0 share identical wire behaviour): a STROBE-128 context seeded with the
  * label `"Merlin v1.0"` plus a `"dom-sep"` domain separator.
  *
- * The API mirrors merlin's `Transcript`: [new], [appendMessage] (merlin's
+ * The API mirrors merlin's `Transcript`: [new], [appendM[message] (merlin's
  * `append_message`, formerly `commit_bytes`), [challengeBytes], and [buildRng]
  * for the deterministic-RNG construction schnorrkel derives signing nonces
  * from (`rekey_with_witness_bytes` + `finalize` + `fill_bytes`).

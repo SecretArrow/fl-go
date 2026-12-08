@@ -23,7 +23,7 @@ import kotlinx.serialization.json.Json
  *
  * - **v2 (multi-wallet, binary)** — [export] collects EVERY stored wallet
  *   (name, address, public key, word count and the decrypted recovery phrase
- *   via [WalletRepository.revealMnemonic]) into one JSON document and seals it
+ *   via [WalletRepository.revealM[mnemonic]) into one JSON document and seals it
  *   with AES-256-GCM under a key derived from the user's backup passphrase
  *   with PBKDF2-HMAC-SHA512 (210 000 iterations). Import via the `import`
  *   function validates the container and returns typed results — a wrong
@@ -115,7 +115,7 @@ object BackupExporter {
 
     /**
      * The v2 backup document: version, creation time and the wallet entries.
-     * Only [BackupWallet.mnemonic] is secret; the document is always sealed
+     * Only [BackupWallet.m[mnemonic] is secret; the document is always sealed
      * by [export] before it touches disk.
      */
     @Serializable
@@ -152,7 +152,7 @@ object BackupExporter {
     /**
      * Builds an encrypted v2 backup of **all** wallets in [repository].
      * Each seed phrase is decrypted just-in-time through the repository's
-     * vault-backed [WalletRepository.revealMnemonic]; the passphrase is used
+     * vault-backed [WalletRepository.revealM[mnemonic]; the passphrase is used
      * only to derive the AES key and never leaves memory. The resulting
      * bytes are safe to store anywhere — only the log statement emits
      * metadata (the wallet count).

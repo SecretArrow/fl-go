@@ -36,6 +36,7 @@ import com.secretarrow.flgo.feature.home.HomeScreen
 import com.secretarrow.flgo.feature.settings.SettingsScreen
 import com.secretarrow.flgo.feature.stats.StatsScreen
 import com.secretarrow.flgo.feature.wallet.AccountDetailScreen
+import com.secretarrow.flgo.feature.wallet.BatchCreateScreen
 import com.secretarrow.flgo.feature.wallet.CreateWalletScreen
 import com.secretarrow.flgo.feature.wallet.ImportWalletScreen
 import com.secretarrow.flgo.feature.wallet.WalletScreen
@@ -73,6 +74,9 @@ data object CreateWalletKey : NavKey
 data object ImportWalletKey : NavKey
 
 @Serializable
+data object BatchCreateKey : NavKey
+
+@Serializable
 data class AccountDetailKey(
     val accountId: String,
 ) : NavKey
@@ -94,6 +98,8 @@ interface Nav {
     fun openCreateWallet()
 
     fun openImportWallet()
+
+    fun openBatchCreate()
 
     fun openAccount(accountId: String)
 
@@ -167,6 +173,8 @@ private class NavImpl(
     override fun openCreateWallet() = stack.add(CreateWalletKey)
 
     override fun openImportWallet() = stack.add(ImportWalletKey)
+
+    override fun openBatchCreate() = stack.add(BatchCreateKey)
 
     override fun openAccount(accountId: String) = stack.add(AccountDetailKey(accountId))
 
@@ -246,6 +254,7 @@ fun FlRoot(
                     entry<SettingsKey> { SettingsScreen(nav) }
                     entry<CreateWalletKey> { CreateWalletScreen(nav) }
                     entry<ImportWalletKey> { ImportWalletScreen(nav) }
+                    entry<BatchCreateKey> { BatchCreateScreen() }
                     entry<AccountDetailKey> { key -> AccountDetailScreen(nav, key.accountId) }
                 },
             // innerPadding is consumed here so screens never overlap the top status bar
