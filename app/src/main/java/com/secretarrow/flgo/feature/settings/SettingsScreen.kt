@@ -179,6 +179,7 @@ fun SettingsScreen(nav: Nav) {
             checked = state.settings.appLockEnabled,
             onCheckedChange = viewModel::setAppLock,
         )
+        BackupSection(viewModel = viewModel, state = state)
 
         SectionHeader(title = "About", subtitle = "FL Toolkit for FLOP testnet")
         AboutCard(nav = nav)

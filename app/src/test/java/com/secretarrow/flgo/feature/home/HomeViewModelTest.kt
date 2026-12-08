@@ -252,8 +252,6 @@ class HomeViewModelTest {
             assertEquals("devnet", settledContent(vm).campaign?.id)
         }
 
-    /** First settled content state (refresh finished), skipping the transient one. */
-
     /**
      * The dashboard flow replays synthetic default frames (onStart emitters) when
      * a subscriber arrives late, so "not refreshing" alone can match a frame that

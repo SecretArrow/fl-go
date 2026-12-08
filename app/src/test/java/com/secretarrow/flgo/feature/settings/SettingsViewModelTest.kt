@@ -2,10 +2,14 @@ package com.secretarrow.flgo.feature.settings
 
 import com.secretarrow.flgo.core.data.model.AppSettings
 import com.secretarrow.flgo.core.data.model.ThemeMode
+import com.secretarrow.flgo.core.util.BackupExporter
 import com.secretarrow.flgo.testing.FakeAiRepository
 import com.secretarrow.flgo.testing.FakeFlCoreBridge
 import com.secretarrow.flgo.testing.FakeSettingsRepository
+import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.MainDispatcherRule
+import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
+import com.secretarrow.flgo.testing.testAccount
 import com.secretarrow.flgo.testing.testAiProviderConfig
 import com.secretarrow.flgo.testing.testNotifications
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -23,6 +27,7 @@ class SettingsViewModelTest {
     private val settingsRepo = FakeSettingsRepository()
     private val aiRepo = FakeAiRepository()
     private val bridge = FakeFlCoreBridge()
+    private val walletRepo = FakeWalletRepository()
 
     @Test
     fun `init collects settings and providers`() =
@@ -35,7 +40,7 @@ class SettingsViewModelTest {
                 )
             aiRepo.configsFlow.value = listOf(testAiProviderConfig(id = "cfg-1", apiKey = "sk-test-1234"))
             aiRepo.activeConfigFlow.value = aiRepo.configsFlow.value.single()
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             val state = vm.uiState.value
@@ -54,7 +59,7 @@ class SettingsViewModelTest {
     fun `a provider without a key shows a No key set label`() =
         runTest {
             aiRepo.configsFlow.value = listOf(testAiProviderConfig(id = "cfg-1", apiKey = ""))
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
 
@@ -70,7 +75,7 @@ class SettingsViewModelTest {
     fun `testProvider reports the number of available models`() =
         runTest {
             bridge.aiModelsResult = listOf("model-a", "model-b", "model-c")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.testProvider(testAiProviderConfig(id = "cfg-1"))
@@ -85,7 +90,7 @@ class SettingsViewModelTest {
     fun `testProvider reports a failed connection`() =
         runTest {
             bridge.aiModelsError = java.io.IOException("connection refused")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.testProvider(testAiProviderConfig(id = "cfg-1"))
@@ -100,7 +105,7 @@ class SettingsViewModelTest {
     @Test
     fun `reminder time is coerced into the valid range`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.setReminderTime(hour = 25, minute = 75)
@@ -113,7 +118,7 @@ class SettingsViewModelTest {
     @Test
     fun `toggles persist through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.setDailyReminder(false)
@@ -136,7 +141,7 @@ class SettingsViewModelTest {
             aiRepo.configsFlow.value = listOf(config)
             aiRepo.activeConfigFlow.value = config
             settingsRepo.settingsFlow.value = AppSettings(activeAiConfigId = "cfg-1")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.deleteProvider("cfg-1")
@@ -151,7 +156,7 @@ class SettingsViewModelTest {
     fun `setActiveProvider null clears the mirrored setting`() =
         runTest {
             settingsRepo.settingsFlow.value = AppSettings(activeAiConfigId = "cfg-1")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
 
             advanceUntilIdle()
             vm.setActiveProvider(null)
@@ -166,7 +171,7 @@ class SettingsViewModelTest {
         runTest {
             val config = testAiProviderConfig(id = "cfg-1")
             aiRepo.saveConfigError = java.io.IOException("disk full")
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.saveProvider(config)
@@ -181,7 +186,7 @@ class SettingsViewModelTest {
     @Test
     fun `theme mode persists through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.setThemeMode(ThemeMode.Light)
@@ -200,7 +205,7 @@ class SettingsViewModelTest {
     @Test
     fun `faucet ready and announcement alerts persist through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.setFaucetReadyAlerts(false)
@@ -215,12 +220,187 @@ class SettingsViewModelTest {
     @Test
     fun `auto-claim opt-in persists through the settings repository`() =
         runTest {
-            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge)
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
             advanceUntilIdle()
 
             vm.setAutoClaim(true)
             advanceUntilIdle()
 
             assertTrue(settingsRepo.settingsFlow.value.notifications.autoClaimEnabled)
+        }
+
+    // ------------------------------------------------------------------
+    // Encrypted multi-wallet backup (Settings → Security)
+    // ------------------------------------------------------------------
+
+    private suspend fun buildBackupPayload(vm: SettingsViewModel): ByteArray {
+        var payload: ByteArray? = null
+        vm.exportBackup("passphrase-123") { bytes ->
+            payload = bytes
+            null
+        }
+        advanceUntilIdle()
+        return payload ?: throw AssertionError("backup payload was not produced")
+    }
+
+    @Test
+    fun `exportBackup seals every wallet under the passphrase`() =
+        runTest {
+            walletRepo.accountsFlow.value =
+                listOf(
+                    testAccount(id = "a1", name = "One", address = "addr-1"),
+                    testAccount(id = "a2", name = "Two", address = "addr-2"),
+                )
+            walletRepo.seeds["a1"] = TEST_MNEMONIC_12
+            walletRepo.seeds["a2"] = TEST_MNEMONIC_12
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+            assertEquals(2, vm.uiState.value.walletCount)
+
+            var writtenRef: ByteArray? = null
+            vm.exportBackup("passphrase-123") { bytes ->
+                writtenRef = bytes
+                null
+            }
+            advanceUntilIdle()
+
+            val written = writtenRef
+            val result = vm.uiState.value.backupResult
+            assertTrue(result != null && result.ok)
+            assertEquals("Encrypted backup saved (2 wallet(s)).", result.message)
+            assertTrue(written != null && written.size > 40)
+            assertEquals("FLBK2", String(written.copyOfRange(0, 5), Charsets.US_ASCII))
+            assertTrue(!vm.uiState.value.backupBusy)
+        }
+
+    @Test
+    fun `importBackup restores every wallet into an empty device`() =
+        runTest {
+            val source = FakeWalletRepository()
+            source.accountsFlow.value =
+                listOf(
+                    testAccount(id = "s1", name = "One", address = "addr-1"),
+                    testAccount(id = "s2", name = "Two", address = "addr-2"),
+                )
+            source.seeds["s1"] = TEST_MNEMONIC_12
+            source.seeds["s2"] = TEST_MNEMONIC_12
+            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, mainDispatcherRule.dispatcher)
+            val payload = buildBackupPayload(vmSource)
+
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+            vm.importBackup({ payload }, "passphrase-123")
+            advanceUntilIdle()
+
+            val result = vm.uiState.value.backupResult
+            assertTrue(result != null && result.ok)
+            assertEquals("Imported 2 wallet(s).", result.message)
+            assertEquals(2, walletRepo.importWalletCalls.size)
+            assertEquals(TEST_MNEMONIC_12, walletRepo.importWalletCalls[0].second)
+            // Fresh restore: the first imported wallet becomes the active one.
+            assertEquals(listOf("account-0"), walletRepo.setActiveCalls)
+        }
+
+    @Test
+    fun `importBackup rejects a wrong passphrase without touching wallets`() =
+        runTest {
+            val source = FakeWalletRepository()
+            source.accountsFlow.value = listOf(testAccount(id = "s1", name = "One", address = "addr-1"))
+            source.seeds["s1"] = TEST_MNEMONIC_12
+            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, mainDispatcherRule.dispatcher)
+            val payload = buildBackupPayload(vmSource)
+
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+            vm.importBackup({ payload }, "totally-wrong")
+            advanceUntilIdle()
+
+            val result = vm.uiState.value.backupResult
+            assertTrue(result != null && !result.ok)
+            assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.message)
+            assertEquals(0, walletRepo.importWalletCalls.size)
+        }
+
+    @Test
+    fun `importBackup skips wallets that already exist on this device`() =
+        runTest {
+            val source = FakeWalletRepository()
+            source.accountsFlow.value =
+                listOf(
+                    testAccount(id = "s1", name = "One", address = "addr-1"),
+                    testAccount(id = "s2", name = "Two", address = "addr-2"),
+                )
+            source.seeds["s1"] = TEST_MNEMONIC_12
+            source.seeds["s2"] = TEST_MNEMONIC_12
+            val vmSource = SettingsViewModel(settingsRepo, aiRepo, bridge, source, mainDispatcherRule.dispatcher)
+            val payload = buildBackupPayload(vmSource)
+
+            walletRepo.accountsFlow.value = listOf(testAccount(id = "a0", name = "Existing", address = "addr-1"))
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+            vm.importBackup({ payload }, "passphrase-123")
+            advanceUntilIdle()
+
+            val result = vm.uiState.value.backupResult
+            assertTrue(result != null && result.ok)
+            assertEquals("Imported 1 wallet(s), 1 duplicate(s) skipped.", result.message)
+            assertEquals(1, walletRepo.importWalletCalls.size)
+        }
+
+    @Test
+    fun `a short passphrase fails fast without any file IO`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+            var ioTouched = false
+            vm.exportBackup("short") {
+                ioTouched = true
+                null
+            }
+            vm.importBackup(
+                {
+                    ioTouched = true
+                    null
+                },
+                "short",
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                SettingsViewModel.BACKUP_PASSPHRASE_ERROR,
+                vm.uiState.value.backupResult
+                    ?.message,
+            )
+            assertTrue(!ioTouched)
+        }
+
+    @Test
+    fun `exportBackup surfaces a failed file write as an inline error`() =
+        runTest {
+            walletRepo.accountsFlow.value = listOf(testAccount(id = "a1", name = "One", address = "addr-1"))
+            walletRepo.seeds["a1"] = TEST_MNEMONIC_12
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+
+            vm.exportBackup("passphrase-123") { "Could not write the backup file" }
+            advanceUntilIdle()
+
+            val result = vm.uiState.value.backupResult
+            assertTrue(result != null && !result.ok)
+            assertEquals("Could not write the backup file", result.message)
+        }
+
+    @Test
+    fun `importBackup reports an unreadable payload instead of crashing`() =
+        runTest {
+            val vm = SettingsViewModel(settingsRepo, aiRepo, bridge, walletRepo, mainDispatcherRule.dispatcher)
+            advanceUntilIdle()
+
+            vm.importBackup({ null }, "passphrase-123")
+            advanceUntilIdle()
+
+            val result = vm.uiState.value.backupResult
+            assertTrue(result != null && !result.ok)
+            assertTrue(result.message.startsWith("Could not read the backup file"))
         }
 }
