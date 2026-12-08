@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.data.model.AiMessage
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
+import com.secretarrow.flgo.core.data.model.AiRole
 import com.secretarrow.flgo.core.data.model.ChatSession
 import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.core.data.repo.AirdropRepository

@@ -161,7 +161,11 @@ class HomeViewModel
         val uiState: StateFlow<HomeUiState> =
             retryTick
                 .flatMapLatest<Int, HomeUiState> {
-                    combine(
+                    // Explicit supertype so the terminal .catch can emit the
+                    // Error state (retry re-arms because the catch lives inside
+                    // the flatMapLatest transform).
+                    val content: Flow<HomeUiState> =
+                        combine(
                         walletRepo.activeAccount,
                         airdropRepo.taskWithProgress(),
                         surroundingsFlow,
@@ -183,7 +187,8 @@ class HomeViewModel
                             refreshing = liveState.refreshing,
                             firstRunDone = liveState.settings.firstRunDone,
                         )
-                    }.catch { emit(HomeUiState.Error("Could not load your FL dashboard. ${it.message ?: ""}".trim())) }
+                    }
+                    content.catch { emit(HomeUiState.Error("Could not load your FL dashboard. ${it.message ?: ""}".trim())) }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState.Loading)
 
         init {

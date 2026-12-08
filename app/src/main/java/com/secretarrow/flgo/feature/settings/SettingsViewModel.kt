@@ -188,14 +188,14 @@ class SettingsViewModel
          */
         fun setDailyReminder(enabled: Boolean) =
             updateSettings(
-                { it.copy(notifications = it.notifications.copy(dailyReminderEnabled = enabled)) },
-            ) { saved ->
-                workScheduler.scheduleDailyReminder(
-                    enabled = enabled,
-                    hour = saved.notifications.reminderHour,
-                    minute = saved.notifications.reminderMinute,
-                )
-            }
+                { saved ->
+                    workScheduler.scheduleDailyReminder(
+                        enabled = enabled,
+                        hour = saved.notifications.reminderHour,
+                        minute = saved.notifications.reminderMinute,
+                    )
+                },
+            ) { it.copy(notifications = it.notifications.copy(dailyReminderEnabled = enabled)) }
 
         fun setFaucetReminder(enabled: Boolean) =
             updateSettings {
@@ -238,8 +238,8 @@ class SettingsViewModel
          */
         fun setReminderFrequency(hours: Int) =
             updateSettings(
-                { it.copy(notifications = it.notifications.copy(reminderFrequencyHours = hours.coerceIn(1, 72))) },
-            ) { saved -> workScheduler.applyReminderCadence(saved.notifications.reminderFrequencyHours) }
+                { saved -> workScheduler.applyReminderCadence(saved.notifications.reminderFrequencyHours) },
+            ) { it.copy(notifications = it.notifications.copy(reminderFrequencyHours = hours.coerceIn(1, 72))) }
 
         fun setCustomRpcUrl(url: String) =
             updateSettings {
@@ -279,20 +279,20 @@ class SettingsViewModel
             hour: Int,
             minute: Int,
         ) = updateSettings(
-            {
-                it.copy(
-                    notifications =
-                        it.notifications.copy(
-                            reminderHour = hour.coerceIn(0, 23),
-                            reminderMinute = minute.coerceIn(0, 59),
-                        ),
+            { saved ->
+                workScheduler.scheduleDailyReminder(
+                    enabled = saved.notifications.dailyReminderEnabled,
+                    hour = saved.notifications.reminderHour,
+                    minute = saved.notifications.reminderMinute,
                 )
             },
-        ) { saved ->
-            workScheduler.scheduleDailyReminder(
-                enabled = saved.notifications.dailyReminderEnabled,
-                hour = saved.notifications.reminderHour,
-                minute = saved.notifications.reminderMinute,
+        ) {
+            it.copy(
+                notifications =
+                    it.notifications.copy(
+                        reminderHour = hour.coerceIn(0, 23),
+                        reminderMinute = minute.coerceIn(0, 59),
+                    ),
             )
         }
 
@@ -475,8 +475,10 @@ class SettingsViewModel
          * values; failures surface on the shared inline error banner.
          */
         private fun updateSettings(
-            transform: (AppSettings) -> AppSettings,
+            // onSaved comes FIRST so ordinary call sites can pass the transform
+            // as a trailing lambda (trailing lambdas bind to the last parameter).
             onSaved: suspend (AppSettings) -> Unit = {},
+            transform: (AppSettings) -> AppSettings,
         ) {
             viewModelScope.launch {
                 try {

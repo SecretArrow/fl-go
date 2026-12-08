@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -180,8 +179,9 @@ fun InAppBrowserScreen(
         onDispose { webView.destroy() }
     }
 
+    val webViewBackground = MaterialTheme.colorScheme.background
     LaunchedEffect(url, reloadTick) {
-        webView.setBackgroundColor(MaterialTheme.colorScheme.background.toArgb())
+        webView.setBackgroundColor(webViewBackground.toArgb())
         if (reloadTick == 0) webView.loadUrl(url) else webView.reload()
     }
 
@@ -262,7 +262,13 @@ fun InAppBrowserScreen(
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
             ) {
-                AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                AndroidView(
+                    factory = { view ->
+                        view.setBackgroundColor(webViewBackground.toArgb())
+                        webView
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }

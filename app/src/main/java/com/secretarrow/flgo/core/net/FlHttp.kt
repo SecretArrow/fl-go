@@ -25,9 +25,9 @@ import okhttp3.Response
  *   would spend the tokens twice.
  */
 class FlHttp(
-    connectTimeoutSeconds: Long = 10,
+    private val connectTimeoutSeconds: Long = 10,
     totalTimeoutSeconds: Long = 60,
-    userAgent: String = FlConstants.UA_CHROME_ANDROID,
+    private val userAgent: String = FlConstants.UA_CHROME_ANDROID,
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -62,11 +62,11 @@ class FlHttp(
 
     /** Total call timeout of the underlying client (exposed for tests). */
     internal val callTimeoutSeconds: Long
-        get() = TimeUnit.MILLISECONDS.toSeconds(client.callTimeoutMillis)
+        get() = TimeUnit.MILLISECONDS.toSeconds(client.callTimeoutMillis.toLong())
 
     /** Read timeout of the underlying client (exposed for tests). */
     internal val readTimeoutSeconds: Long
-        get() = TimeUnit.MILLISECONDS.toSeconds(client.readTimeoutMillis)
+        get() = TimeUnit.MILLISECONDS.toSeconds(client.readTimeoutMillis.toLong())
 
     /** Sends a GET, returning the raw body text. Fails on non-2xx responses. */
     fun getText(url: String): String =

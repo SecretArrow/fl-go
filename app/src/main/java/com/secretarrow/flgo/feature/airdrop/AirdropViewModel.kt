@@ -247,7 +247,11 @@ class AirdropViewModel
         val uiState: StateFlow<AirdropUiState> =
             retryTick
                 .flatMapLatest<Int, AirdropUiState> {
-                    combine(
+                    // Explicit supertype so the terminal .catch can emit the
+                    // Error state (retry re-arms because the catch lives inside
+                    // the flatMapLatest transform).
+                    val content: Flow<AirdropUiState> =
+                        combine(
                         checklistFlow,
                         campaignRepo.campaigns,
                         announcementsFlow,
@@ -289,7 +293,8 @@ class AirdropViewModel
                             refreshing = context.refreshing,
                             refreshError = context.refreshError,
                         )
-                    }.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
+                    }
+                    content.catch { emit(AirdropUiState.Error("Could not load the participation center. ${it.message ?: ""}".trim())) }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AirdropUiState.Loading)
 
         /** null selects every category; switching filters clears the campaign focus. */
