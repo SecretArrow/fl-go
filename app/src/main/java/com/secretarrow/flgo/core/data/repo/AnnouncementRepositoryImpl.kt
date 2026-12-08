@@ -185,10 +185,11 @@ class AnnouncementRepositoryImpl
                 seen = seen,
             )
 
-        /** URL slug of a docs page id: full host + path, sanitized for a Room key. */
+        /** URL slug of a docs page id: scheme dropped, full host + path, sanitized for a Room key. */
         private fun docsSlug(url: String): String =
             url
                 .substringBefore('?')
+                .substringAfter("://")
                 .lowercase()
                 .filter { it.isLetterOrDigit() || it == '-' || it == '.' || it == '/' }
                 .ifBlank { "page" }

@@ -122,7 +122,9 @@ class FaucetClientV2(
         val daily = faucet.obj("dailyCap") ?: JsonObject(emptyMap())
         val chat = agent.obj("chatStarter") ?: JsonObject(emptyMap())
         val pools = agent.obj("pools") ?: JsonObject(emptyMap())
-        val perClient = v.obj("perClient") ?: JsonObject(emptyMap())
+        // The live /limits payload nests perClient under faucet; older payloads
+        // exposed it at the root — prefer the nested block, keep the fallback.
+        val perClient = faucet.obj("perClient") ?: v.obj("perClient") ?: JsonObject(emptyMap())
         val claimService = v.obj("claimService") ?: JsonObject(emptyMap())
         val ipPerDay = perClient.longOrNull("ipGrantsPerDay")?.toInt() ?: 0
         return FaucetStatusSnapshot(

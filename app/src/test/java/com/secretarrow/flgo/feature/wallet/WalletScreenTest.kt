@@ -1,11 +1,14 @@
 package com.secretarrow.flgo.feature.wallet
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.crypto.CryptoVault
@@ -153,6 +156,10 @@ class WalletScreenTest {
         composeRule.setContent { FlTheme { WalletScreen(nav) } }
 
         waitForText("Main wallet")
+        // Clicks are injected at the node's current position and are lost when that
+        // position is outside the window, so every tap below first scrolls its node
+        // fully into view (AirdropScreenTest pattern).
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("active_claim"))
         composeRule.onNodeWithTag("active_claim").performClick()
 
         waitForText("Review faucet claim")
@@ -164,9 +171,13 @@ class WalletScreenTest {
                 .isNotEmpty(),
         )
 
+        // The confirm button sits at the bottom of the tall review card; without
+        // scrolling, its center falls below the fold and the tap does nothing.
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("claim_confirm"))
         composeRule.onNodeWithTag("claim_confirm").performClick()
         composeRule.waitUntil(30_000) { fakeFaucet.claimCalls.isNotEmpty() }
         waitForText("Granted 10 FLOP.")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasText("Granted 10 FLOP.", substring = true))
         composeRule.onNodeWithText("Granted 10 FLOP.", substring = true).assertIsDisplayed()
 
         assertEquals(listOf("acc-1" to false), fakeFaucet.claimCalls)
@@ -177,11 +188,16 @@ class WalletScreenTest {
         composeRule.setContent { FlTheme { WalletScreen(nav) } }
 
         waitForText("Main wallet")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("wallet_search"))
         composeRule.onNodeWithTag("wallet_search").performTextInput("backup")
 
+        // The filtered row renders below the fold; scroll it into composition first.
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasText("Backup"))
         waitForText("Backup")
         composeRule.onNodeWithText("Backup").assertIsDisplayed()
-        // The accounts header switches from the plain count to "filtered of total".
+        // The accounts header switches from the plain count to "filtered of total";
+        // it sits above the row, so scroll back up before asserting it.
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasText("1 of 2"))
         waitForText("1 of 2")
         assertTrue(
             composeRule.onAllNodesWithText("1 of 2", substring = true).fetchSemanticsNodes().isNotEmpty(),
@@ -193,8 +209,11 @@ class WalletScreenTest {
         composeRule.setContent { FlTheme { WalletScreen(nav) } }
 
         waitForText("Main wallet")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("wallet_search"))
         composeRule.onNodeWithTag("wallet_search").performTextInput("nope-nothing")
 
+        // The no-match banner renders below the fold; scroll it into composition.
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasText("No wallets match", substring = true))
         waitForText("No wallets match")
         assertTrue(
             composeRule.onAllNodesWithText("No wallets match", substring = true).fetchSemanticsNodes().isNotEmpty(),

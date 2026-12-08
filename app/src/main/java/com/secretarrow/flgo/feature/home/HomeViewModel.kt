@@ -87,7 +87,12 @@ class HomeViewModel
         private val settingsRepo: SettingsRepository,
     ) : ViewModel() {
         private data class Live(
-            val refreshing: Boolean = true,
+            // Means "a pull is in flight": refresh() flips it on synchronously
+            // (before the pull coroutine is queued) and the pull clears it when
+            // done. It must START false so the init pull passes the guard — a
+            // pre-set true would swallow the very first pull and leave the
+            // dashboard skeletonized (refreshing never cleared) forever.
+            val refreshing: Boolean = false,
             val offline: Boolean = false,
             val eligibility: ClaimEligibility? = null,
         )
@@ -207,7 +212,9 @@ class HomeViewModel
         /**
          * Refreshes the active account balance, faucet pools + claim readiness and
          * the network stats. Also serves as the retry action for the Error state.
-         * Guarded — a second call while a pull is in flight is a no-op.
+         * Guarded — a second call while a pull is in flight is a no-op. The
+         * in-flight flag flips ON synchronously (so a call right after init is
+         * already guarded) and is cleared when the pull finishes.
          */
         fun refresh() {
             if (live.value.refreshing) return

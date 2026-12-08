@@ -33,7 +33,10 @@ import kotlinx.coroutines.flow.first
  *   channel. These outcome notifications are tied to the auto-claim opt-in,
  *   not to [NotificationPrefs.faucetReadyAlerts].
  * - Auto-claim off: when the wallet is claim-eligible, the "claim window open"
- *   notification on the faucet channel (gated by faucetReadyAlerts).
+ *   notification on the faucet channel (gated by faucetReadyAlerts). The
+ *   eligibility pass itself still runs during quiet hours — it refreshes the
+ *   cached snapshot and claim state the periodic cadence reads — only the
+ *   notification is silenced.
  *
  * Quiet hours silence every notification but never the claim itself. Failures
  * are caught — the repository schedules protocol-mandated retries itself — and
@@ -60,7 +63,7 @@ class FaucetReadyWorker
                     ?: return Result.success()
             if (prefs.autoClaimEnabled) {
                 autoClaim(account.id, prefs)
-            } else if (!NotificationTiming.isQuietHours(prefs)) {
+            } else {
                 notifyReadyWindow(account.id, prefs)
             }
             return Result.success()
@@ -96,14 +99,19 @@ class FaucetReadyWorker
             }
         }
 
-        /** Posts the "claim window open" alert when the active wallet is eligible. */
+        /**
+         * Runs the ready-window check and posts the alert when the active
+         * wallet is eligible. The eligibility consult happens even during
+         * quiet hours (it hydrates the cached snapshot + claim state); quiet
+         * hours only silence the notification.
+         */
         private suspend fun notifyReadyWindow(
             accountId: String,
             prefs: NotificationPrefs,
         ) {
             val eligible =
                 runCatching { faucetRepo.claimEligibility(accountId).eligible }.getOrDefault(false)
-            if (eligible) {
+            if (eligible && !NotificationTiming.isQuietHours(prefs)) {
                 notifier.postFaucetReadyWindow(enabled = prefs.faucetReadyAlerts)
             }
         }

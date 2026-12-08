@@ -328,7 +328,7 @@ class FaucetRepositoryImplTest {
             assertEquals(listOf(Triple(TEST_ADDRESS, "1700000000123", UNKNOWN_SIGNATURE)), bridge.faucetClaimSignedCalls)
 
             val record = claimDao.get(recordId)!!
-            assertEquals(ClaimOutcomeKind.Granted, record.outcomeKind)
+            assertEquals(ClaimOutcomeKind.Granted.name, record.outcomeKind)
             assertEquals(1L, record.amountFlop)
             assertTrue(record.reconciled)
 
@@ -354,7 +354,7 @@ class FaucetRepositoryImplTest {
             assertEquals(0, resolved)
             assertEquals(1, bridge.faucetClaimSignedCalls.size)
             val record = claimDao.get(recordId)!!
-            assertEquals(ClaimOutcomeKind.Unknown, record.outcomeKind)
+            assertEquals(ClaimOutcomeKind.Unknown.name, record.outcomeKind)
             assertFalse(record.reconciled)
         }
 
@@ -370,7 +370,7 @@ class FaucetRepositoryImplTest {
             assertEquals(1, resolved)
             assertTrue("a stale record is never re-POSTed", bridge.faucetClaimSignedCalls.isEmpty())
             val record = claimDao.get(recordId)!!
-            assertEquals(ClaimOutcomeKind.Unknown, record.outcomeKind)
+            assertEquals(ClaimOutcomeKind.Unknown.name, record.outcomeKind)
             assertEquals("stale", record.reason)
             assertEquals("No definitive answer within 48 h — retries abandoned", record.message)
             assertTrue(record.reconciled)

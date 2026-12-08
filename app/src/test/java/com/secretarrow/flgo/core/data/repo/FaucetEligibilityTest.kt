@@ -153,6 +153,9 @@ class FaucetEligibilityTest {
     @Test
     fun `refused attempts do not consume the IP grant budget`() =
         runTest {
+            // claimEligibility hydrates the snapshot itself — point the bridge at
+            // the open, funded faucet so the IP rule (not the funding gate) decides.
+            bridge.faucetStatusV2Result = openSnapshot()
             insertWalletRow()
             repeat(3) { index -> insertClaimRow(ClaimOutcomeKind.Refused.name, System.currentTimeMillis() - (index + 1) * HOUR_MS) }
 
@@ -167,6 +170,7 @@ class FaucetEligibilityTest {
     @Test
     fun `grants outside the rolling day do not consume the IP grant budget`() =
         runTest {
+            bridge.faucetStatusV2Result = openSnapshot()
             insertWalletRow()
             // Two grants yesterday (25h ago) plus a refused attempt today.
             repeat(2) { index -> insertClaimRow(ClaimOutcomeKind.Granted.name, System.currentTimeMillis() - (25 + index) * HOUR_MS) }
@@ -181,6 +185,7 @@ class FaucetEligibilityTest {
     @Test
     fun `three granted grants today exhaust the IP grant budget`() =
         runTest {
+            bridge.faucetStatusV2Result = openSnapshot()
             insertWalletRow()
             repeat(3) { index -> insertClaimRow(ClaimOutcomeKind.Granted.name, System.currentTimeMillis() - (index + 1) * HOUR_MS) }
             repo.refreshStatus()

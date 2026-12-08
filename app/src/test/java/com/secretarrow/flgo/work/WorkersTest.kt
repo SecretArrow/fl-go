@@ -8,6 +8,8 @@ import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.secretarrow.flgo.core.data.model.AppSettings
 import com.secretarrow.flgo.core.data.model.NotificationPrefs
+import com.secretarrow.flgo.core.data.model.WalletAccount
+import com.secretarrow.flgo.core.data.repo.WalletRepository
 import com.secretarrow.flgo.testing.FakeNotifier
 import com.secretarrow.flgo.testing.FakeSettingsRepository
 import com.secretarrow.flgo.testing.FakeStatsRepository
@@ -316,15 +318,19 @@ class WorkersTest {
         runTest {
             walletRepo.accountsFlow.value = (1..3).map { testAccount(id = "w$it") }
             val flaky = FlakyWalletRepository(walletRepo, failingId = "w2", error = networkError())
+            // FlakyWalletRepository throws BEFORE delegating, so the fake's own
+            // recording misses the failing attempt — the outer recorder sees
+            // every attempt the worker made, failed ones included.
+            val attempts = AttemptRecordingWalletRepository(flaky)
             val worker =
                 workerOf { ctx, params ->
-                    BalanceSyncWorker(ctx, params, flaky, notifier, settingsRepo)
+                    BalanceSyncWorker(ctx, params, attempts, notifier, settingsRepo)
                 }
 
             val result = worker.doWork()
 
             assertEquals(ListenableWorker.Result.retry(), result)
-            assertEquals(listOf("w1", "w2", "w3"), walletRepo.refreshBalanceCalls)
+            assertEquals(listOf("w1", "w2", "w3"), attempts.refreshAttempts)
         }
 
     // ------------------------------------------------------------------
@@ -554,4 +560,21 @@ class WorkersTest {
             assertEquals(1, faucetRepo.reconcileCalls.size)
             assertEquals(1, faucetRepo.refreshStatusCalls.size)
         }
+}
+
+/**
+ * Wraps a [WalletRepository] and records every refreshBalance attempt at the
+ * outermost layer, so a wallet whose refresh fails before reaching the
+ * delegate is still counted as attempted.
+ */
+private class AttemptRecordingWalletRepository(
+    private val delegate: WalletRepository,
+) : WalletRepository by delegate {
+    /** Every wallet id passed to [refreshBalance], in call order. */
+    val refreshAttempts = mutableListOf<String>()
+
+    override suspend fun refreshBalance(id: String): WalletAccount {
+        refreshAttempts += id
+        return delegate.refreshBalance(id)
+    }
 }

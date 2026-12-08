@@ -407,7 +407,12 @@ class ToolExecutor(
     private inline fun <reified T> encode(value: T): String = json.encodeToString(value)
 
     private companion object {
-        val json = Json
+        /**
+         * Tool JSON is a contract the model reads: default-valued fields —
+         * e.g. the claim plan's fixed `instruction` — must never be silently
+         * dropped, so defaults are always encoded.
+         */
+        val json = Json { encodeDefaults = true }
     }
 }
 
