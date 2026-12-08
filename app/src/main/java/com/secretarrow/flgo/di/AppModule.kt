@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.secretarrow.flgo.core.FlCoreBridge
 import com.secretarrow.flgo.core.KotlinFlCore
+import com.secretarrow.flgo.core.ai.AiClient
 import com.secretarrow.flgo.core.chain.AnnouncementClient
 import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.crypto.KeystoreVault
@@ -94,6 +95,10 @@ object DataStoreModule {
     @Provides
     @Singleton
     fun provideAnnouncementClient(http: FlHttp): AnnouncementClient = AnnouncementClient(http)
+
+    @Provides
+    @Singleton
+    fun provideAiClient(http: FlHttp): AiClient = AiClient(http)
 }
 
 @Module
