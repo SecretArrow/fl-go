@@ -269,8 +269,7 @@ class FaucetClientV2(
             }
 
     /** ISO-8601 instant form (`2026-12-09T04:00:00Z`) → seconds from now. */
-    private fun isoRetryAfterSeconds(value: String): Long? =
-        runCatching { ChronoUnit.SECONDS.between(Instant.now(), Instant.parse(value)) }.getOrNull()?.coerceAtLeast(0)
+    private fun isoRetryAfterSeconds(value: String): Long? = runCatching { ChronoUnit.SECONDS.between(Instant.now(), Instant.parse(value)) }.getOrNull()?.coerceAtLeast(0)
 
     /** RFC-1123 HTTP-date form (`Tue, 09 Dec 2026 04:00:00 GMT`) resolved against UTC. */
     private fun httpDateRetryAfterSeconds(value: String): Long? =

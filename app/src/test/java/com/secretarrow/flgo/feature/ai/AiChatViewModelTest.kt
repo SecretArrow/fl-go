@@ -202,20 +202,37 @@ class AiChatViewModelTest {
 
             // The user turn is visible while the generation is still in flight.
             assertTrue(vm.uiState.value.sending)
-            assertEquals(listOf(AiRole.User), vm.uiState.value.messages.map { it.role })
+            assertEquals(
+                listOf(AiRole.User),
+                vm.uiState.value.messages
+                    .map { it.role },
+            )
 
             vm.stopGeneration()
 
             assertFalse(vm.uiState.value.sending)
             assertEquals("Generation stopped.", vm.uiState.value.error)
-            assertEquals(listOf(AiRole.User), vm.uiState.value.messages.map { it.role })
+            assertEquals(
+                listOf(AiRole.User),
+                vm.uiState.value.messages
+                    .map { it.role },
+            )
 
             // Release the gate: the cancelled coroutine unwinds without extra state.
             gate.complete(Unit)
             advanceUntilIdle()
 
-            assertEquals(listOf(AiRole.User), vm.uiState.value.messages.map { it.role })
-            assertTrue(aiRepo.sessionsFlow.value.single().messages.isEmpty())
+            assertEquals(
+                listOf(AiRole.User),
+                vm.uiState.value.messages
+                    .map { it.role },
+            )
+            assertTrue(
+                aiRepo.sessionsFlow.value
+                    .single()
+                    .messages
+                    .isEmpty(),
+            )
         }
 
     @Test

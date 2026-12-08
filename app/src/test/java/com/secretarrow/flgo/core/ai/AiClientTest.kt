@@ -195,7 +195,13 @@ class AiClientTest {
         val server = MockWebServer()
         server.start()
         server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
-        server.enqueue(MockResponse.Builder().code(200).body("""{"choices":[{"message":{"content":"ok"}}]}""").build())
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("""{"choices":[{"message":{"content":"ok"}}]}""")
+                .build(),
+        )
         try {
             val client = AiClient(FlHttp())
             assertThrows(IOException::class.java) {
@@ -213,7 +219,13 @@ class AiClientTest {
         val server = MockWebServer()
         server.start()
         server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
-        server.enqueue(MockResponse.Builder().code(200).body("""{"data":[{"id":"model-a"}]}""").build())
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("""{"data":[{"id":"model-a"}]}""")
+                .build(),
+        )
         try {
             val client = AiClient(FlHttp())
             val models = client.models(config.copy(baseUrl = server.url("/v1").toString()))

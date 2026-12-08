@@ -31,8 +31,7 @@ internal const val MONITOR_CADENCE_MAX_HOURS = 12
  * values (the slider persists any 1..72 preference) are clamped to the chip
  * range 6..48.
  */
-internal fun reminderCadenceHours(hours: Int): Int =
-    hours.coerceIn(MIN_REMINDER_CADENCE_HOURS, MAX_REMINDER_CADENCE_HOURS)
+internal fun reminderCadenceHours(hours: Int): Int = hours.coerceIn(MIN_REMINDER_CADENCE_HOURS, MAX_REMINDER_CADENCE_HOURS)
 
 /**
  * Period for the announcement monitor and the claim reconciler under the
@@ -40,8 +39,7 @@ internal fun reminderCadenceHours(hours: Int): Int =
  * only cadences of 6h or 12h change these jobs, a sparser choice is ignored
  * for them on purpose (freshness beats sparseness for monitoring).
  */
-internal fun monitorCadenceHours(hours: Int): Int =
-    reminderCadenceHours(hours).coerceAtMost(MONITOR_CADENCE_MAX_HOURS)
+internal fun monitorCadenceHours(hours: Int): Int = reminderCadenceHours(hours).coerceAtMost(MONITOR_CADENCE_MAX_HOURS)
 
 /** Network constraint shared by every network-bound job in this package. */
 internal fun connectedConstraint(): Constraints =

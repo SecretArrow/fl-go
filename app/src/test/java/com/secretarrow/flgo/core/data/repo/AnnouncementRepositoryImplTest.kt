@@ -276,8 +276,7 @@ private class FakeAnnouncementDao : AnnouncementDao {
 
     override suspend fun allIds(): List<String> = rows.value.map { it.id }
 
-    override suspend fun latestFunded(): AnnouncementEntity? =
-        rows.value.filter { it.id.startsWith("faucet:funded:") }.maxByOrNull { it.publishedAtEpochMs }
+    override suspend fun latestFunded(): AnnouncementEntity? = rows.value.filter { it.id.startsWith("faucet:funded:") }.maxByOrNull { it.publishedAtEpochMs }
 
     override fun observeUnseenCount(): Flow<Int> = rows.map { list -> list.count { !it.seen } }
 

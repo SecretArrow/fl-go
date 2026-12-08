@@ -194,8 +194,7 @@ class AccountDetailViewModel
                         // The user may release the hold before the slow decrypt
                         // finishes — never repopulate the plaintext after that.
                         live.update { if (it.seedVisible) it.copy(seed = seed) else it }
-                    }
-                    .onFailure { e ->
+                    }.onFailure { e ->
                         live.update {
                             it.copy(seedVisible = false, error = "Could not unlock the phrase: ${e.message ?: "unknown error"}.")
                         }

@@ -30,7 +30,13 @@ class FlHttpTest {
         val server = MockWebServer()
         server.start()
         server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
-        server.enqueue(MockResponse.Builder().code(200).body("ok").build())
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("ok")
+                .build(),
+        )
         try {
             val response = FlHttp().postJson(server.url("/x").toString(), """{"a":1}""")
             assertTrue(response.isSuccessful)
@@ -45,7 +51,13 @@ class FlHttpTest {
         val server = MockWebServer()
         server.start()
         server.enqueue(MockResponse.Builder().socketPolicy(SocketPolicy.DISCONNECT_AT_START).build())
-        server.enqueue(MockResponse.Builder().code(200).body("never consumed").build())
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("never consumed")
+                .build(),
+        )
         try {
             assertThrows(IOException::class.java) {
                 FlHttp().postJson(

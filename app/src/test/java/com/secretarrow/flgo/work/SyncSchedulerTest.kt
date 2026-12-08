@@ -4,10 +4,10 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.ListenableWorker
-import androidx.work.WorkerFactory
 import androidx.work.WorkInfo
-import androidx.work.WorkerParameters
 import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.secretarrow.flgo.core.data.model.AppSettings
@@ -46,15 +46,15 @@ class SyncSchedulerTest {
         // tasks use a direct executor so enqueues complete inline.
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
-            Configuration.Builder()
+            Configuration
+                .Builder()
                 .setExecutor(Executor { /* work is never dispatched here */ })
                 .setTaskExecutor(Executor { it.run() })
                 .build(),
         )
     }
 
-    private fun infosFor(uniqueName: String): List<WorkInfo> =
-        WorkManager.getInstance(context).getWorkInfosForUniqueWork(uniqueName).get()
+    private fun infosFor(uniqueName: String): List<WorkInfo> = WorkManager.getInstance(context).getWorkInfosForUniqueWork(uniqueName).get()
 
     /**
      * States of the still-active (enqueued or running) work under [uniqueName].

@@ -172,7 +172,10 @@ class SettingsViewModelTest {
 
             assertTrue(!vm.uiState.value.loading)
             assertEquals(AppSettings(), vm.uiState.value.settings)
-            assertTrue(vm.uiState.value.error?.startsWith("Stored settings could not be read") == true)
+            assertTrue(
+                vm.uiState.value.error
+                    ?.startsWith("Stored settings could not be read") == true,
+            )
         }
 
     @Test

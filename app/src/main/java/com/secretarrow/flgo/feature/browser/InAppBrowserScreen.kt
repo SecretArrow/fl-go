@@ -11,7 +11,6 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,10 +85,11 @@ fun InAppBrowserScreen(
         remember {
             @SuppressLint("SetJavaScriptEnabled")
             WebView(context).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
+                layoutParams =
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.loadWithOverviewMode = true
@@ -125,7 +125,10 @@ fun InAppBrowserScreen(
                             progress = 5
                         }
 
-                        override fun onPageFinished(view: WebView, url: String) {
+                        override fun onPageFinished(
+                            view: WebView,
+                            url: String,
+                        ) {
                             progress = 100
                             canGoBack = view.canGoBack()
                         }
@@ -151,11 +154,17 @@ fun InAppBrowserScreen(
                     }
                 webChromeClient =
                     object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                        override fun onProgressChanged(
+                            view: WebView?,
+                            newProgress: Int,
+                        ) {
                             progress = newProgress
                         }
 
-                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                        override fun onReceivedTitle(
+                            view: WebView?,
+                            title: String?,
+                        ) {
                             pageTitle = title
                         }
                     }

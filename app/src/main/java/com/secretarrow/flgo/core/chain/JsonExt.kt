@@ -14,8 +14,7 @@ import kotlinx.serialization.json.jsonObject
 // surfaces as the literal string "null" (JsonNull is itself a JsonPrimitive).
 
 /** The scalar's text when `parent[key]` is a non-null JSON scalar, else null. */
-private fun JsonObject?.scalarContent(key: String): String? =
-    ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+private fun JsonObject?.scalarContent(key: String): String? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 
 /** `parent[key]` as a JsonObject, or null when absent/not an object. */
 internal fun JsonObject?.obj(key: String): JsonObject? =

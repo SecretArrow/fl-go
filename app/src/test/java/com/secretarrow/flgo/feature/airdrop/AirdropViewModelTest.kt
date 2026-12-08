@@ -231,7 +231,8 @@ class AirdropViewModelTest {
 
             // The write is still gated; the optimistic overlay shows it done.
             assertTrue(
-                content(vm).sections[1]
+                content(vm)
+                    .sections[1]
                     .items
                     .single()
                     .done,

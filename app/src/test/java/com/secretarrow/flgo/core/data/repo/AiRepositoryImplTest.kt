@@ -405,8 +405,10 @@ class AiRepositoryImplTest {
             server.start()
             server.enqueue(
                 ok(
-                    """{"model":"deepseek-r1","choices":[{"message":{"role":"assistant","content":null,
-                    "reasoning_content":"The faucet grants 1 FLOP per claim."}}]}""".trimIndent(),
+                    """
+                    {"model":"deepseek-r1","choices":[{"message":{"role":"assistant","content":null,
+                    "reasoning_content":"The faucet grants 1 FLOP per claim."}}]}
+                    """.trimIndent(),
                 ),
             )
             faucetRepo.statusFlow.value = testFaucetStatusSnapshot()
@@ -461,8 +463,10 @@ class AiRepositoryImplTest {
             server.start()
             server.enqueue(
                 ok(
-                    """{"model":"test-model","choices":[{"message":{"role":"assistant","content":null,
-                    "tool_calls":[{"type":"function","function":{"name":"get_faucet_status","arguments":"{}"}}]}}]}""".trimIndent(),
+                    """
+                    {"model":"test-model","choices":[{"message":{"role":"assistant","content":null,
+                    "tool_calls":[{"type":"function","function":{"name":"get_faucet_status","arguments":"{}"}}]}}]}
+                    """.trimIndent(),
                 ),
             )
             server.enqueue(ok(assistantTextResponse("The faucet is open.")))
