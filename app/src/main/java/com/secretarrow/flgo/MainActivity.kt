@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -26,6 +27,7 @@ import com.secretarrow.flgo.nav.FlRoot
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +62,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         deepLinkState.value = intent?.toDeepLinkRoute()
-        requestNotificationPermissionIfNeeded()
         setContent {
             val route by deepLinkState
             val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
@@ -77,6 +78,13 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightStatusBars = !darkTheme
                     isAppearanceLightNavigationBars = !darkTheme
                 }
+            }
+            // Ask for POST_NOTIFICATIONS shortly AFTER the first frame, not
+            // during onCreate: the UI renders first (the permission dialog
+            // never covers the initial screen), then the request goes out.
+            LaunchedEffect(Unit) {
+                delay(3_000)
+                requestNotificationPermissionIfNeeded()
             }
             FlTheme(darkTheme = darkTheme) {
                 FlRoot(deepLinkRoute = route, onDeepLinkConsumed = { deepLinkState.value = null })
