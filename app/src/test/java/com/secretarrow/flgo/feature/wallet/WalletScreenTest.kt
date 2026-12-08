@@ -12,6 +12,8 @@ import com.secretarrow.flgo.core.crypto.CryptoVault
 import com.secretarrow.flgo.core.data.repo.ActivityRepository
 import com.secretarrow.flgo.core.data.repo.AiRepository
 import com.secretarrow.flgo.core.data.repo.AirdropRepository
+import com.secretarrow.flgo.core.data.repo.AnnouncementRepository
+import com.secretarrow.flgo.core.data.repo.CampaignRepository
 import com.secretarrow.flgo.core.data.repo.FaucetRepository
 import com.secretarrow.flgo.core.data.repo.SettingsRepository
 import com.secretarrow.flgo.core.data.repo.StatsRepository
@@ -22,6 +24,8 @@ import com.secretarrow.flgo.di.BindsModule
 import com.secretarrow.flgo.testing.FakeActivityRepository
 import com.secretarrow.flgo.testing.FakeAiRepository
 import com.secretarrow.flgo.testing.FakeAirdropRepository
+import com.secretarrow.flgo.testing.FakeAnnouncementRepository
+import com.secretarrow.flgo.testing.FakeCampaignRepository
 import com.secretarrow.flgo.testing.FakeCryptoVault
 import com.secretarrow.flgo.testing.FakeFaucetRepository
 import com.secretarrow.flgo.testing.FakeFlCoreBridge
@@ -101,6 +105,14 @@ class WalletScreenTest {
     @BindValue
     @JvmField
     val aiRepo: AiRepository = FakeAiRepository()
+
+    @BindValue
+    @JvmField
+    val campaignRepo: CampaignRepository = FakeCampaignRepository()
+
+    @BindValue
+    @JvmField
+    val announcementRepo: AnnouncementRepository = FakeAnnouncementRepository()
 
     @BindValue
     @JvmField
