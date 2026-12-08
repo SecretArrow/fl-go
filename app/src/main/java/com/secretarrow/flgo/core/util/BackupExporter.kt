@@ -2,7 +2,6 @@ package com.secretarrow.flgo.core.util
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.core.content.FileProvider
 import com.secretarrow.flgo.core.crypto.Pbkdf2
 import com.secretarrow.flgo.core.data.repo.WalletRepository
@@ -82,7 +81,6 @@ object BackupExporter {
     private const val V2_IV_LEN = 12
     private const val V2_TAG_BITS = 128
     private const val V2_HEADER_LEN = V2_MAGIC_LEN + V2_SALT_LEN + V2_IV_LEN
-    private const val TAG = "BackupExporter"
 
     /** Typed import error: the payload does not carry the v2 magic. */
     const val ERROR_NOT_A_BACKUP = "Not a FL GO encrypted backup"
@@ -156,8 +154,8 @@ object BackupExporter {
      * Each seed phrase is decrypted just-in-time through the repository's
      * vault-backed [WalletRepository.revealM[mnemonic]; the passphrase is used
      * only to derive the AES key and never leaves memory. The resulting
-     * bytes are safe to store anywhere — only the log statement emits
-     * metadata (the wallet count).
+     * bytes are safe to store anywhere; nothing about their contents is
+     * ever logged.
      */
     suspend fun export(
         repository: WalletRepository,
@@ -181,9 +179,10 @@ object BackupExporter {
                 wallets = wallets,
             )
         val json = V2_JSON.encodeToString(BackupDocument.serializer(), document)
-        val payload = seal(json.toByteArray(Charsets.UTF_8), passphrase)
-        Log.d(TAG, "v2 backup exported: ${wallets.size} wallet(s)")
-        return payload
+        // Intentionally no logging here: plain unit tests run without a mocked
+        // android.util.Log, and the caller (backup UI) already reports the
+        // outcome inline. Only in-memory metadata would ever be logged anyway.
+        return seal(json.toByteArray(Charsets.UTF_8), passphrase)
     }
 
     /**
