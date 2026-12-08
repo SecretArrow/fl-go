@@ -12,6 +12,7 @@ import com.secretarrow.flgo.testing.TEST_MNEMONIC_12
 import com.secretarrow.flgo.testing.testAccount
 import com.secretarrow.flgo.testing.testAiProviderConfig
 import com.secretarrow.flgo.testing.testNotifications
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -233,7 +234,7 @@ class SettingsViewModelTest {
     // Encrypted multi-wallet backup (Settings → Security)
     // ------------------------------------------------------------------
 
-    private suspend fun buildBackupPayload(vm: SettingsViewModel): ByteArray {
+    private suspend fun TestScope.buildBackupPayload(vm: SettingsViewModel): ByteArray {
         var payload: ByteArray? = null
         vm.exportBackup("passphrase-123") { bytes ->
             payload = bytes
@@ -264,11 +265,11 @@ class SettingsViewModelTest {
             }
             advanceUntilIdle()
 
-            val written = writtenRef
-            val result = vm.uiState.value.backupResult
-            assertTrue(result != null && result.ok)
+            val written = checkNotNull(writtenRef) { "backup payload was not written" }
+            val result = checkNotNull(vm.uiState.value.backupResult) { "backup result was not set" }
+            assertTrue(result.ok)
             assertEquals("Encrypted backup saved (2 wallet(s)).", result.message)
-            assertTrue(written != null && written.size > 40)
+            assertTrue(written.size > 40)
             assertEquals("FLBK2", String(written.copyOfRange(0, 5), Charsets.US_ASCII))
             assertTrue(!vm.uiState.value.backupBusy)
         }
@@ -292,8 +293,8 @@ class SettingsViewModelTest {
             vm.importBackup({ payload }, "passphrase-123")
             advanceUntilIdle()
 
-            val result = vm.uiState.value.backupResult
-            assertTrue(result != null && result.ok)
+            val result = checkNotNull(vm.uiState.value.backupResult) { "backup result was not set" }
+            assertTrue(result.ok)
             assertEquals("Imported 2 wallet(s).", result.message)
             assertEquals(2, walletRepo.importWalletCalls.size)
             assertEquals(TEST_MNEMONIC_12, walletRepo.importWalletCalls[0].second)
@@ -315,8 +316,8 @@ class SettingsViewModelTest {
             vm.importBackup({ payload }, "totally-wrong")
             advanceUntilIdle()
 
-            val result = vm.uiState.value.backupResult
-            assertTrue(result != null && !result.ok)
+            val result = checkNotNull(vm.uiState.value.backupResult) { "backup result was not set" }
+            assertTrue(!result.ok)
             assertEquals(BackupExporter.ERROR_WRONG_PASSPHRASE, result.message)
             assertEquals(0, walletRepo.importWalletCalls.size)
         }
@@ -341,8 +342,8 @@ class SettingsViewModelTest {
             vm.importBackup({ payload }, "passphrase-123")
             advanceUntilIdle()
 
-            val result = vm.uiState.value.backupResult
-            assertTrue(result != null && result.ok)
+            val result = checkNotNull(vm.uiState.value.backupResult) { "backup result was not set" }
+            assertTrue(result.ok)
             assertEquals("Imported 1 wallet(s), 1 duplicate(s) skipped.", result.message)
             assertEquals(1, walletRepo.importWalletCalls.size)
         }
@@ -385,8 +386,8 @@ class SettingsViewModelTest {
             vm.exportBackup("passphrase-123") { "Could not write the backup file" }
             advanceUntilIdle()
 
-            val result = vm.uiState.value.backupResult
-            assertTrue(result != null && !result.ok)
+            val result = checkNotNull(vm.uiState.value.backupResult) { "backup result was not set" }
+            assertTrue(!result.ok)
             assertEquals("Could not write the backup file", result.message)
         }
 
@@ -399,8 +400,8 @@ class SettingsViewModelTest {
             vm.importBackup({ null }, "passphrase-123")
             advanceUntilIdle()
 
-            val result = vm.uiState.value.backupResult
-            assertTrue(result != null && !result.ok)
+            val result = checkNotNull(vm.uiState.value.backupResult) { "backup result was not set" }
+            assertTrue(!result.ok)
             assertTrue(result.message.startsWith("Could not read the backup file"))
         }
 }
