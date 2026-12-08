@@ -67,6 +67,15 @@ object DataStoreModule {
 
     @Provides
     fun provideActivityEventDao(db: FlDatabase): ActivityEventDao = db.activityEventDao()
+
+    @Provides
+    fun provideWalletDao(db: FlDatabase): com.secretarrow.flgo.core.data.db.WalletDao = db.walletDao()
+
+    @Provides
+    fun provideFaucetClaimDao(db: FlDatabase): com.secretarrow.flgo.core.data.db.FaucetClaimDao = db.faucetClaimDao()
+
+    @Provides
+    fun provideAnnouncementDao(db: FlDatabase): com.secretarrow.flgo.core.data.db.AnnouncementDao = db.announcementDao()
 }
 
 @Module

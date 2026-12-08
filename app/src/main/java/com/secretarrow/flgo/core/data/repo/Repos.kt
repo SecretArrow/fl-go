@@ -23,6 +23,13 @@ interface WalletRepository {
         words: Int,
     ): WalletAccount
 
+    /** Batch creation: one UNIQUE BIP39 mnemonic per wallet; the active wallet is not changed. */
+    suspend fun createWallets(
+        count: Int,
+        words: Int,
+        namePrefix: String,
+    ): List<WalletAccount>
+
     suspend fun importWallet(
         name: String,
         mnemonic: String,
@@ -31,6 +38,14 @@ interface WalletRepository {
     suspend fun setActive(id: String)
 
     suspend fun delete(id: String)
+
+    suspend fun rename(
+        id: String,
+        name: String,
+    )
+
+    /** Number of stored wallets (cap enforcement is [MAX_WALLETS]). */
+    suspend fun walletCount(): Int
 
     suspend fun revealMnemonic(id: String): String
 
@@ -58,6 +73,11 @@ interface WalletRepository {
         nick: String,
         text: String,
     ): String
+
+    companion object {
+        /** Hard cap on stored wallets (one seed phrase each). */
+        const val MAX_WALLETS = 1000
+    }
 }
 
 /** Offline wallet activity log (Room) fed by balance polling and in-app events. */
@@ -105,6 +125,62 @@ interface AirdropRepository {
     )
 
     suspend fun doneCount(): Int
+}
+
+/** Bundled campaign catalog (official docs sources only, estimates labeled). */
+interface CampaignRepository {
+    val campaigns: Flow<List<com.secretarrow.flgo.core.data.model.Campaign>>
+}
+
+/**
+ * Faucet v2: signed agent claims with typed outcomes, reconciliation of
+ * ambiguous attempts, cooldown/eligibility tracking and pool monitoring.
+ */
+interface FaucetRepository {
+    /** Last cached status snapshot (null until the first refresh). */
+    val status: kotlinx.coroutines.flow.StateFlow<com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot?>
+
+    suspend fun refreshStatus(): com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
+
+    /** Local, honest eligibility estimate for one wallet. */
+    suspend fun claimEligibility(accountId: String): com.secretarrow.flgo.core.data.model.ClaimEligibility
+
+    /**
+     * Full claim pipeline for one wallet: chain check → eligibility → sign →
+     * POST → persist record + wallet state → schedule follow-up. The caller is
+     * the UI (explicit user action) or the background worker (opt-in auto-claim).
+     */
+    suspend fun claim(
+        accountId: String,
+        autoTriggered: Boolean = false,
+    ): com.secretarrow.flgo.core.data.model.ClaimRecord
+
+    /** Claim history of one wallet (newest first). */
+    fun claimsFor(accountId: String): Flow<List<com.secretarrow.flgo.core.data.model.ClaimRecord>>
+
+    /** Recent claims across all wallets (newest first, bounded). */
+    fun recentClaims(): Flow<List<com.secretarrow.flgo.core.data.model.ClaimRecord>>
+
+    /** Reconciles Unknown-outcome attempts by repeating the same nonce+signature. */
+    suspend fun reconcile(): Int
+}
+
+/** Schedules one-shot faucet follow-ups (retry / readiness) — implemented in work/. */
+interface FaucetRetryScheduler {
+    /** Schedules a ready-check at [atEpochMs] (no-op when null or in the past). */
+    fun scheduleReadyCheck(atEpochMs: Long?)
+}
+
+/** Detected ecosystem announcements (docs changes, releases, faucet events). */
+interface AnnouncementRepository {
+    val announcements: Flow<List<com.secretarrow.flgo.core.data.model.Announcement>>
+
+    val unseenCount: Flow<Int>
+
+    /** Fetches sources, stores new items, returns the number of new items. */
+    suspend fun refresh(): Int
+
+    suspend fun markSeen()
 }
 
 /** Network stats with disk cache + bundled fallback. */

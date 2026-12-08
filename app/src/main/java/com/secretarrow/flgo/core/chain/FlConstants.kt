@@ -15,6 +15,9 @@ object FlConstants {
     /** SS58 prefix of the FLOP testnet (42). */
     const val FLOP_SS58_FORMAT: Int = 42
 
+    /** Signed D10 Testnet genesis — binds faucet /chain identity and claim messages. */
+    const val D10_GENESIS_HASH: String = "0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800"
+
     /** Public RPC endpoint (HTTP; WebSocket also exists at wss://testnet.flop.network/). */
     const val FLOP_RPC: String = "https://testnet.flop.network/"
 

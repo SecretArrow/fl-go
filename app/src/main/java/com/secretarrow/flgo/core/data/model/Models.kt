@@ -50,6 +50,148 @@ data class FaucetClaimResult(
     val message: String,
 )
 
+// ---------------------------------------------------------------------------
+// Faucet v2 — signed agent claims (official @flop-labs/sdk contract)
+// ---------------------------------------------------------------------------
+
+/** Classified outcome of a signed agent-claim attempt. */
+@Serializable
+enum class ClaimOutcomeKind {
+    /** 2xx with a well-formed success payload (still verify on-chain later). */
+    Granted,
+
+    /** Definitive refusal or a client-side validation failure. */
+    Refused,
+
+    /** Ambiguous (timeout / 5xx without a definitive reason): reconcile the
+     * SAME address+nonce+signature, never a fresh nonce. */
+    Unknown,
+
+    /** Captcha-gated pool: the official web faucet must complete this flow. */
+    RequiresWeb,
+}
+
+/** One rolling faucet pool (starter / refill / chat starter). */
+@Serializable
+data class FaucetPoolSnapshot(
+    val limitFlop: Long,
+    val usedFlop: Long,
+    val remainingFlop: Long,
+    val nextFreeAtEpochMs: Long? = null,
+)
+
+/** Per-client (IP) limits advertised by the faucet. */
+@Serializable
+data class FaucetPerClientSnapshot(
+    val ipGrantsPerDay: Int,
+    val ipRangeGrantsPerDay: Int,
+    val ipCooldownSeconds: Long,
+)
+
+/** Live faucet status from GET /limits (+ /health), summarized. */
+@Serializable
+data class FaucetStatusSnapshot(
+    val status: String,
+    val funded: Boolean,
+    val balanceFlop: Long,
+    val minBalanceFlop: Long,
+    val dailyCapLimitFlop: Long,
+    val dailyCapUsedFlop: Long,
+    val dailyCapRemainingFlop: Long,
+    val grantFlop: Long,
+    val refillFlop: Long,
+    val rolling24hCapFlop: Long,
+    val minimumRefillSpendFlop: Double,
+    val cooldownSeconds: Long,
+    val pendingGrants: Int,
+    val chatStarterAvailable: Boolean,
+    val chatStarterSitekey: String? = null,
+    val ordinaryStarterPool: FaucetPoolSnapshot? = null,
+    val refillPool: FaucetPoolSnapshot? = null,
+    val chatStarterPool: FaucetPoolSnapshot? = null,
+    val perClient: FaucetPerClientSnapshot? = null,
+    val asOfEpochMs: Long,
+)
+
+/** Faucet chain identity from GET /chain; verified before any claim is signed. */
+@Serializable
+data class FaucetChainInfo(
+    val network: String,
+    val chain: String,
+    val genesisHash: String,
+    val caip2: String? = null,
+    val ss58Format: Int,
+    val decimals: Int,
+    val tokenSymbol: String,
+    val rpc: String,
+    val faucetBotDid: String? = null,
+    val faucetBotRoom: String? = null,
+)
+
+/** Transport-level result of one signed claim POST (no persistence fields). */
+@Serializable
+data class FaucetClaimV2Result(
+    val kind: ClaimOutcomeKind,
+    val amountFlop: Long? = null,
+    val txHash: String? = null,
+    val transferStatus: String? = null,
+    val reason: String? = null,
+    val action: String? = null,
+    val message: String? = null,
+    val retryAfterSeconds: Long? = null,
+    val nextEligibleAtEpochMs: Long? = null,
+    val nextFreeAtEpochMs: Long? = null,
+    val rewardGuidance: String? = null,
+    val inferenceSpendUrl: String? = null,
+    val httpStatus: Int? = null,
+)
+
+/** Persisted per-wallet faucet claim state (cached on the wallet row). */
+@Serializable
+data class FaucetClaimState(
+    val lastOutcomeKind: String,
+    val lastClaimAtEpochMs: Long,
+    val nextEligibleAtEpochMs: Long? = null,
+    val lifetimeGrantedFlop: Long = 0,
+    val claimCount: Int = 0,
+    /** True when the wallet's previous grant appears spent on inference (refill pool). */
+    val refillEligible: Boolean? = null,
+)
+
+/** One persisted claim attempt (full audit trail, powers history + reconciliation). */
+@Serializable
+data class ClaimRecord(
+    val id: Long,
+    val accountId: String,
+    val address: String,
+    val nonce: String,
+    val signatureHex: String,
+    val requestedAtEpochMs: Long,
+    val kind: ClaimOutcomeKind,
+    val amountFlop: Long? = null,
+    val txHash: String? = null,
+    val transferStatus: String? = null,
+    val reason: String? = null,
+    val action: String? = null,
+    val message: String? = null,
+    val retryAfterSeconds: Long? = null,
+    val nextEligibleAtEpochMs: Long? = null,
+    val nextFreeAtEpochMs: Long? = null,
+    val rewardGuidance: String? = null,
+    val inferenceSpendUrl: String? = null,
+    val reconciled: Boolean = false,
+)
+
+/** Local, honest eligibility estimate for one wallet (never a reward promise). */
+@Serializable
+data class ClaimEligibility(
+    val eligible: Boolean,
+    val reason: String,
+    val nextEligibleAtEpochMs: Long? = null,
+    /** "starter" (first grant) or "refill" (previous grant spent on inference). */
+    val expectedKind: String,
+)
+
 /** Aggregate network stats (flopmesh live + gpus snapshot). */
 @Serializable
 data class NetworkStats(
@@ -96,6 +238,9 @@ data class WalletAccount(
     val publicKeyHex: String,
     val createdAt: Long,
     val balance: AccountBalance? = null,
+    val orderIndex: Int = 0,
+    val mnemonicWordCount: Int = 12,
+    val claimState: FaucetClaimState? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -208,6 +353,49 @@ data class ChatSession(
     val messages: List<AiMessage> = emptyList(),
 )
 
+/** Campaign phases: the testnet opening is officially UNSCORED right now. */
+@Serializable
+enum class CampaignPhase { Unscored, Scored, Completed }
+
+@Serializable
+enum class CampaignStatus { Active, Upcoming, Completed }
+
+@Serializable
+enum class ThemeMode { System, Dark, Light }
+
+@Serializable
+enum class AnnouncementSource { DOCS, RELEASES, FAUCET }
+
+/** One tracked campaign (content bundled from official docs only). */
+@Serializable
+data class Campaign(
+    val id: String,
+    val title: String,
+    val status: CampaignStatus,
+    val phase: CampaignPhase,
+    val summary: String,
+    val detail: String? = null,
+    val sourceUrl: String,
+    val sourceLabel: String,
+    val checklistTaskIds: List<String> = emptyList(),
+    val rewardSummary: String? = null,
+    val keyDates: List<TaskLink> = emptyList(),
+    /** True when a date/figure is a community estimate, not an official fact. */
+    val estimate: Boolean = false,
+)
+
+/** A detected ecosystem announcement (docs change / release / faucet event). */
+@Serializable
+data class Announcement(
+    val id: String,
+    val source: AnnouncementSource,
+    val title: String,
+    val summary: String,
+    val url: String? = null,
+    val publishedAtEpochMs: Long,
+    val seen: Boolean = false,
+)
+
 // ---------------------------------------------------------------------------
 // App settings
 // ---------------------------------------------------------------------------
@@ -221,6 +409,13 @@ data class NotificationPrefs(
     val snapshotAlertsEnabled: Boolean = true,
     /** AI opportunity alerts: a background agent suggests the next best action. */
     val aiAlertsEnabled: Boolean = false,
+    /** Faucet-ready alerts: fires when the active wallet can claim again. */
+    val faucetReadyAlerts: Boolean = true,
+    /** New-announcement alerts (docs changes, releases, faucet pool events). */
+    val announcementAlerts: Boolean = true,
+    /** Opt-in auto-claim: the app claims for the active wallet when eligible
+     * (respects per-IP caps and quiet hours; never touches captcha pools). */
+    val autoClaimEnabled: Boolean = false,
     /** Quiet hours: no notifications inside the window (nothing is lost — jobs still run). */
     val quietHoursEnabled: Boolean = false,
     /** Quiet window start hour, 0..23 (inclusive). */
@@ -235,6 +430,7 @@ data class NotificationPrefs(
 data class AppSettings(
     val firstRunDone: Boolean = false,
     val appLockEnabled: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.System,
     val notifications: NotificationPrefs = NotificationPrefs(),
     val activeAiConfigId: String? = null,
     /**

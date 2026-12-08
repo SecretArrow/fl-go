@@ -6,8 +6,11 @@ import com.secretarrow.flgo.core.data.model.AiMessage
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.CoreVersion
 import com.secretarrow.flgo.core.data.model.DidKey
+import com.secretarrow.flgo.core.data.model.FaucetChainInfo
 import com.secretarrow.flgo.core.data.model.FaucetClaimResult
+import com.secretarrow.flgo.core.data.model.FaucetClaimV2Result
 import com.secretarrow.flgo.core.data.model.FaucetStatus
+import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.MinerInfo
 import com.secretarrow.flgo.core.data.model.NetworkStats
 
@@ -30,6 +33,32 @@ interface FlCoreBridge {
     suspend fun faucetStatus(): FaucetStatus
 
     suspend fun faucetClaim(address: String): FaucetClaimResult
+
+    /** GET /chain — faucet identity, verified before any signed claim. */
+    suspend fun faucetChainInfo(): FaucetChainInfo
+
+    /** GET /limits — full pools / caps / cooldown snapshot. */
+    suspend fun faucetStatusV2(): FaucetStatusSnapshot
+
+    /** POST /v1/testnet/agent-claims with a wallet-signed claim (typed outcome). */
+    suspend fun faucetClaimSigned(
+        address: String,
+        nonce: String,
+        signatureHex: String,
+    ): FaucetClaimV2Result
+
+    /** sr25519-signs [message] with the wallet key derived from [mnemonic] (0x-hex). */
+    suspend fun sr25519SignMessage(
+        mnemonic: String,
+        message: String,
+    ): String
+
+    /** Verifies an sr25519 0x-hex signature against a 0x-hex public key. */
+    suspend fun sr25519VerifySignature(
+        signatureHex: String,
+        message: String,
+        publicKeyHex: String,
+    ): Boolean
 
     suspend fun networkStats(): NetworkStats
 

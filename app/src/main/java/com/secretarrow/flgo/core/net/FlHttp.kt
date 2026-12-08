@@ -65,9 +65,16 @@ class FlHttp(
         bearerToken?.let { builder.header("Authorization", "Bearer $it") }
         extraHeaders.forEach { (name, value) -> builder.header(name, value) }
         return execute(builder) { response ->
+            val headers =
+                buildMap {
+                    response.headers.names().forEach { name ->
+                        response.headers(name)?.let { put(name.lowercase(), it) }
+                    }
+                }
             HttpResponse(
                 code = response.code,
                 body = response.body?.string().orEmpty(),
+                headers = headers,
             )
         }
     }
@@ -105,11 +112,19 @@ class FlHttp(
     }
 }
 
-/** Minimal response view for callers that must inspect the HTTP status. */
+/**
+ * Minimal response view for callers that must inspect the HTTP status (and
+ * selected headers, e.g. `Retry-After` on faucet refusals). Header names are
+ * lowercased for case-insensitive lookup via [header].
+ */
 data class HttpResponse(
     val code: Int,
     val body: String,
+    val headers: Map<String, String> = emptyMap(),
 ) {
     val isSuccessful: Boolean
         get() = code in 200..299
+
+    /** Case-insensitive header lookup, e.g. `response.header("Retry-After")`. */
+    fun header(name: String): String? = headers[name.lowercase()]
 }

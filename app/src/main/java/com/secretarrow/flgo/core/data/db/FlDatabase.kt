@@ -118,8 +118,16 @@ interface ActivityEventDao {
 // ---------------------------------------------------------------------------
 
 @Database(
-    entities = [TaskStateEntity::class, ChatSessionEntity::class, ActivityEventEntity::class],
-    version = 1,
+    entities = [
+        TaskStateEntity::class,
+        ChatSessionEntity::class,
+        ActivityEventEntity::class,
+        WalletAccountEntity::class,
+        WalletSecretEntity::class,
+        FaucetClaimEntity::class,
+        AnnouncementEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class FlDatabase : RoomDatabase() {
@@ -128,6 +136,12 @@ abstract class FlDatabase : RoomDatabase() {
     abstract fun chatSessionDao(): ChatSessionDao
 
     abstract fun activityEventDao(): ActivityEventDao
+
+    abstract fun walletDao(): WalletDao
+
+    abstract fun faucetClaimDao(): FaucetClaimDao
+
+    abstract fun announcementDao(): AnnouncementDao
 
     companion object {
         const val NAME = "fl_kotlin.db"

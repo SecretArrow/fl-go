@@ -75,6 +75,33 @@ class WalletRepositoryImpl
             return account
         }
 
+        /**
+         * Temporary DataStore-backed batch create (wave-0 shim). The Room-backed
+         * rework (ARCHITECTURE_DELTA module C) replaces this with chunked
+         * transactions; until then this reuses [createWallet] without stealing
+         * the active wallet, enforcing [WalletRepository.MAX_WALLETS].
+         */
+        override suspend fun createWallets(
+            count: Int,
+            words: Int,
+            namePrefix: String,
+        ): List<WalletAccount> {
+            require(count >= 1) { "count must be at least 1" }
+            val previousActive = dataStore.data.first()[KEY_ACTIVE_ID]
+            val created = mutableListOf<WalletAccount>()
+            try {
+                repeat(count) {
+                    val existing = decodeAccounts(dataStore.data.first()[KEY_ACCOUNTS]).size
+                    check(existing < WalletRepository.MAX_WALLETS) { "Wallet limit reached (${WalletRepository.MAX_WALLETS})" }
+                    val name = if (namePrefix.isBlank()) "Account ${existing + 1}" else "$namePrefix ${existing + 1}"
+                    created += createWallet(name, words)
+                }
+            } finally {
+                previousActive?.let { setActive(it) }
+            }
+            return created
+        }
+
         override suspend fun importWallet(
             name: String,
             mnemonic: String,
@@ -99,6 +126,27 @@ class WalletRepositoryImpl
         override suspend fun setActive(id: String) {
             dataStore.edit { prefs -> prefs[KEY_ACTIVE_ID] = id }
         }
+
+        override suspend fun rename(
+            id: String,
+            name: String,
+        ) {
+            dataStore.edit { prefs ->
+                val list = decodeAccounts(prefs[KEY_ACCOUNTS])
+                prefs[KEY_ACCOUNTS] =
+                    json.encodeToString(
+                        list.map {
+                            if (it.id == id) {
+                                it.copy(name = name.trim().ifBlank { it.name })
+                            } else {
+                                it
+                            }
+                        },
+                    )
+            }
+        }
+
+        override suspend fun walletCount(): Int = decodeAccounts(dataStore.data.first()[KEY_ACCOUNTS]).size
 
         override suspend fun delete(id: String) {
             dataStore.edit { prefs ->

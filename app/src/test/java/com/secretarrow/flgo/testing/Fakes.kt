@@ -212,6 +212,20 @@ class FakeWalletRepository : WalletRepository {
         return addAccount(name)
     }
 
+    val createWalletsCalls = mutableListOf<Triple<Int, Int, String>>()
+    var createWalletsError: Throwable? = null
+
+    override suspend fun createWallets(
+        count: Int,
+        words: Int,
+        namePrefix: String,
+    ): List<WalletAccount> {
+        createWalletsCalls += Triple(count, words, namePrefix)
+        createWalletsError?.let { throw it }
+        check(accountsFlow.value.size + count <= WalletRepository.MAX_WALLETS) { "wallet limit reached" }
+        return (1..count).map { addAccount(namePrefix.ifBlank { "Account" }) }
+    }
+
     override suspend fun importWallet(
         name: String,
         mnemonic: String,
@@ -232,6 +246,18 @@ class FakeWalletRepository : WalletRepository {
         seeds.remove(id)
         if (activeIdFlow.value == id) activeIdFlow.value = null
     }
+
+    val renameCalls = mutableListOf<Pair<String, String>>()
+
+    override suspend fun rename(
+        id: String,
+        name: String,
+    ) {
+        renameCalls += id to name
+        accountsFlow.value = accountsFlow.value.map { if (it.id == id) it.copy(name = name) else it }
+    }
+
+    override suspend fun walletCount(): Int = accountsFlow.value.size
 
     override suspend fun revealMnemonic(id: String): String {
         revealMnemonicCalls += id
@@ -531,7 +557,8 @@ class FakeActivityRepository : com.secretarrow.flgo.core.data.repo.ActivityRepos
 
     override val recent: Flow<List<com.secretarrow.flgo.core.data.db.ActivityEventEntity>> get() = events
 
-    override fun forAccount(accountId: String): Flow<List<com.secretarrow.flgo.core.data.db.ActivityEventEntity>> = combine(events, flowOf(accountId)) { list, id -> list.filter { it.accountId == id } }
+    override fun forAccount(accountId: String): Flow<List<com.secretarrow.flgo.core.data.db.ActivityEventEntity>> =
+        combine(events, flowOf(accountId)) { list, id -> list.filter { it.accountId == id } }
 
     override suspend fun record(
         accountId: String,

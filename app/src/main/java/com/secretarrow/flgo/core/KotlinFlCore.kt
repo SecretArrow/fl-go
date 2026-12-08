@@ -6,10 +6,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.secretarrow.flgo.BuildConfig
 import com.secretarrow.flgo.core.ai.AiClient
 import com.secretarrow.flgo.core.chain.FaucetClient
+import com.secretarrow.flgo.core.chain.FaucetClientV2
 import com.secretarrow.flgo.core.chain.FlConstants
 import com.secretarrow.flgo.core.chain.StatsClient
 import com.secretarrow.flgo.core.chain.SubstrateRpc
 import com.secretarrow.flgo.core.crypto.DidKey as DidCrypto
+import com.secretarrow.flgo.core.crypto.Sr25519Signing
 import com.secretarrow.flgo.core.crypto.WalletKeys
 import com.secretarrow.flgo.core.data.model.AccountBalance
 import com.secretarrow.flgo.core.data.model.AiChatResult
@@ -17,8 +19,11 @@ import com.secretarrow.flgo.core.data.model.AiMessage
 import com.secretarrow.flgo.core.data.model.AiProviderConfig
 import com.secretarrow.flgo.core.data.model.CoreVersion
 import com.secretarrow.flgo.core.data.model.DidKey
+import com.secretarrow.flgo.core.data.model.FaucetChainInfo
 import com.secretarrow.flgo.core.data.model.FaucetClaimResult
+import com.secretarrow.flgo.core.data.model.FaucetClaimV2Result
 import com.secretarrow.flgo.core.data.model.FaucetStatus
+import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.MinerInfo
 import com.secretarrow.flgo.core.data.model.NetworkStats
 import com.secretarrow.flgo.core.net.FlHttp
@@ -48,6 +53,7 @@ class KotlinFlCore
     ) : FlCoreBridge {
         private val http = FlHttp()
         private val faucet = FaucetClient(http)
+        private val faucetV2 = FaucetClientV2(http)
         private val stats = StatsClient(http)
         private val ai = AiClient(http)
 
@@ -132,6 +138,56 @@ class KotlinFlCore
                     url = c.url,
                     message = c.message,
                 )
+            }
+
+        override suspend fun faucetChainInfo(): FaucetChainInfo =
+            withContext(Dispatchers.IO) {
+                try {
+                    faucetV2.chainInfo()
+                } catch (e: java.io.IOException) {
+                    throw FlCoreException("network error: ${e.message ?: "chain query failed"}")
+                }
+            }
+
+        override suspend fun faucetStatusV2(): FaucetStatusSnapshot =
+            withContext(Dispatchers.IO) {
+                try {
+                    faucetV2.status()
+                } catch (e: java.io.IOException) {
+                    throw FlCoreException("network error: ${e.message ?: "limits query failed"}")
+                } catch (e: IllegalStateException) {
+                    throw FlCoreException(e.message ?: "invalid /limits payload")
+                }
+            }
+
+        override suspend fun faucetClaimSigned(
+            address: String,
+            nonce: String,
+            signatureHex: String,
+        ): FaucetClaimV2Result =
+            withContext(Dispatchers.IO) {
+                faucetV2.claim(address, nonce, signatureHex)
+            }
+
+        override suspend fun sr25519SignMessage(
+            mnemonic: String,
+            message: String,
+        ): String =
+            withContext(Dispatchers.IO) {
+                try {
+                    Sr25519Signing.signMnemonic(mnemonic, message)
+                } catch (e: IllegalArgumentException) {
+                    throw FlCoreException(e.message ?: "invalid mnemonic")
+                }
+            }
+
+        override suspend fun sr25519VerifySignature(
+            signatureHex: String,
+            message: String,
+            publicKeyHex: String,
+        ): Boolean =
+            withContext(Dispatchers.IO) {
+                Sr25519Signing.verify(signatureHex, message, publicKeyHex)
             }
 
         override suspend fun networkStats(): NetworkStats =
