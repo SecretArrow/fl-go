@@ -144,6 +144,102 @@ class FaucetRepositoryImplTest {
         }
 
     @Test
+    fun `claim mirrors the chain asyncClaims flag into the signed POST`() =
+        runTest {
+            insertWalletRow()
+            bridge.faucetChainInfoResult = testnetChainInfo().copy(asyncClaims = true)
+            repo.refreshStatus()
+
+            repo.claim(ACCOUNT_ID)
+
+            assertEquals(listOf(true), bridge.faucetClaimSignedAsyncClaims)
+
+            // Without the advertised flag nothing is sent asynchronously.
+            bridge.faucetClaimSignedAsyncClaims.clear()
+            bridge.faucetChainInfoResult = testnetChainInfo().copy(asyncClaims = null)
+            repo.claim(ACCOUNT_ID)
+            assertEquals(listOf(false), bridge.faucetClaimSignedAsyncClaims)
+        }
+
+    @Test
+    fun `a grant_pending outcome persists its receipt and stays open for reconciliation`() =
+        runTest {
+            insertWalletRow()
+            bridge.faucetClaimSignedResult =
+                FaucetClaimV2Result(
+                    kind = ClaimOutcomeKind.Unknown,
+                    reason = "grant_pending",
+                    receipt = "0x" + "11".repeat(16),
+                    message = "Grant still pending",
+                )
+            repo.refreshStatus()
+
+            val record = repo.claim(ACCOUNT_ID)
+
+            assertEquals(ClaimOutcomeKind.Unknown, record.kind)
+            assertEquals("grant_pending", record.reason)
+            assertEquals("0x" + "11".repeat(16), record.receipt)
+            assertFalse(record.reconciled)
+            // An ambiguous outcome books a one-shot reconcile pass.
+            assertEquals(listOf(RECONCILE_ONCE_DELAY_MS), retryScheduler.reconcileScheduled)
+        }
+
+    @Test
+    fun `reconcile settles a receipt-bearing record on the status lane without re-POSTing`() =
+        runTest {
+            insertWalletRow()
+            val receipt = "0x" + "22".repeat(16)
+            val id =
+                claimDao.insert(
+                    FaucetClaimEntity(
+                        accountId = ACCOUNT_ID,
+                        address = TEST_ADDRESS,
+                        nonce = "1700000000123",
+                        signatureHex = UNKNOWN_SIGNATURE,
+                        requestedAtEpochMs = System.currentTimeMillis() - 60_000,
+                        outcomeKind = ClaimOutcomeKind.Unknown.name,
+                        reason = "grant_pending",
+                        receipt = receipt,
+                        message = "Grant still pending",
+                    ),
+                )
+            bridge.faucetClaimStatusResult =
+                FaucetClaimV2Result(
+                    kind = ClaimOutcomeKind.Granted,
+                    amountFlop = 1L,
+                    txHash = "0x" + "ab".repeat(32),
+                    transferStatus = "included",
+                    receipt = receipt,
+                )
+
+            val resolved = repo.reconcile()
+
+            assertEquals(1, resolved)
+            assertEquals(listOf(receipt), bridge.faucetClaimStatusCalls)
+            assertTrue("a receipt settles read-only — never re-POSTed", bridge.faucetClaimSignedCalls.isEmpty())
+            val settled = claimDao.get(id)!!
+            assertEquals(ClaimOutcomeKind.Granted.name, settled.outcomeKind)
+            assertEquals(1L, settled.amountFlop)
+            assertTrue(settled.reconciled)
+            assertEquals(receipt, settled.receipt)
+        }
+
+    @Test
+    fun `reconcile without a receipt keeps re-POSTing the same signed nonce asynchronously`() =
+        runTest {
+            insertWalletRow()
+            insertUnknownRecord(requestedAtEpochMs = System.currentTimeMillis() - 60_000)
+            bridge.faucetClaimSignedResult = granted()
+
+            val resolved = repo.reconcile()
+
+            assertEquals(1, resolved)
+            assertEquals(listOf(true), bridge.faucetClaimSignedAsyncClaims)
+            assertEquals(1, bridge.faucetClaimSignedCalls.size)
+            assertEquals(TEST_ADDRESS, bridge.faucetClaimSignedCalls.single().first)
+        }
+
+    @Test
     fun `claim surfaces a missing seed phrase as FlCoreException`() =
         runTest {
             insertWalletRow()

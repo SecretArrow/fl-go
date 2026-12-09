@@ -164,7 +164,13 @@ class FaucetRepositoryImpl
                         // when the seed is not locally available; it propagates.
                         val mnemonic = walletRepository.revealMnemonic(accountId)
                         val signatureHex = bridge.sr25519SignMessage(mnemonic, message)
-                        val result = bridge.faucetClaimSigned(account.address, nonce, signatureHex)
+                        val result =
+                            bridge.faucetClaimSigned(
+                                account.address,
+                                nonce,
+                                signatureHex,
+                                asyncClaims = chain.asyncClaims == true,
+                            )
                         val record = persistClaim(account, nonce, signatureHex, result)
                         val walletState = applyOutcomeToWallet(record, result, countAttempt = true)
                         activityRepository.record(
@@ -223,7 +229,14 @@ class FaucetRepositoryImpl
                             resolved++
                             continue
                         }
-                        val result = bridge.faucetClaimSigned(record.address, record.nonce, record.signatureHex)
+                        // Reconciliation settles an ambiguous claim with the
+                        // SAME address + nonce + signature — never a fresh
+                        // nonce. Records that hold an asynchronous-claim
+                        // receipt settle on the read-only status lane instead
+                        // of re-POSTing.
+                        val result =
+                            record.receipt?.let { bridge.faucetClaimStatus(it) }
+                                ?: bridge.faucetClaimSigned(record.address, record.nonce, record.signatureHex, asyncClaims = true)
                         val settled = result.kind != ClaimOutcomeKind.Unknown
                         claimDao.update(
                             record.copy(
@@ -239,6 +252,7 @@ class FaucetRepositoryImpl
                                 nextFreeAtEpochMs = result.nextFreeAtEpochMs,
                                 rewardGuidance = result.rewardGuidance,
                                 inferenceSpendUrl = result.inferenceSpendUrl,
+                                receipt = result.receipt ?: record.receipt,
                                 reconciled = settled,
                             ),
                         )
@@ -300,6 +314,12 @@ class FaucetRepositoryImpl
                 when {
                     snapshot == null -> Blocker(REASON_STATUS_UNAVAILABLE, null)
                     !snapshot.funded || snapshot.status != FAUCET_STATUS_OPEN -> Blocker(REASON_OUT_OF_FUNDS, null)
+                    // The faucet is holding new grants for safety — nothing to
+                    // sign until it opens again (watch the announcements).
+                    snapshot.signingHeld == true -> Blocker(REASON_SIGNING_HELD, null)
+                    // The asynchronous claim queue refuses new work — a POST now
+                    // would be shed pre-origin (retryable, never a final refusal).
+                    snapshot.queueAccepting == false -> Blocker(REASON_QUEUE_FULL, null)
                     // No advertised limit (omitted dailyCap block) → unknown,
                     // not exhausted — only a real limit can gate the claim.
                     snapshot.dailyCapLimitFlop > 0 && snapshot.dailyCapRemainingFlop <= 0 -> Blocker(REASON_DAILY_CAP, snapshot.dailyCapNextFreeAtEpochMs)
@@ -522,6 +542,7 @@ class FaucetRepositoryImpl
                         nextFreeAtEpochMs = result.nextFreeAtEpochMs,
                         rewardGuidance = result.rewardGuidance,
                         inferenceSpendUrl = result.inferenceSpendUrl,
+                        receipt = result.receipt,
                         reconciled = result.kind != ClaimOutcomeKind.Unknown,
                     ),
                 )
@@ -632,6 +653,7 @@ class FaucetRepositoryImpl
                 rewardGuidance = rewardGuidance,
                 inferenceSpendUrl = inferenceSpendUrl,
                 reconciled = reconciled,
+                receipt = receipt,
             )
 
         companion object {
@@ -645,6 +667,8 @@ class FaucetRepositoryImpl
             private const val REASON_ACCOUNT_MISSING = "Account not found"
             private const val REASON_STATUS_UNAVAILABLE = "Faucet status unavailable"
             private const val REASON_OUT_OF_FUNDS = "Faucet is out of funds — wait for a refill"
+            private const val REASON_SIGNING_HELD = "The faucet is holding new grants for safety — watch the announcements"
+            private const val REASON_QUEUE_FULL = "The claim queue is full right now — the app retries automatically"
             private const val REASON_DAILY_CAP = "Faucet daily budget exhausted — next window opens soon"
             private const val REASON_COOLDOWN = "Per-wallet 24h cooldown active"
             private const val REASON_NEXT_WINDOW = "Next claim window not open yet"

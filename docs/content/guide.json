@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-09",
   "sections": [
     {
       "id": "what-is-flop",
@@ -119,13 +119,13 @@
       ]
     },
     {
-      "id": "unscored-phase",
-      "title": "The unscored phase: what counts now",
-      "intro": "Honesty first: the testnet's official status is live, unscored — activity today does not earn vouchers. Nothing in this app can change that; it can only keep you ready and honest for the moment voucher earning starts.",
+      "id": "scored-phase",
+      "title": "The voucher campaign: what counts now",
+      "intro": "The scored campaign is running: the faucet's published reward guidance says block 448,897 was the first block eligible for vouchers, and the chain head is already far past it. Settled inference spend now records Agent vouchers; activity from before that block earned nothing and there is no backfill.",
       "steps": [
         {
-          "title": "Live, but unscored",
-          "body": "Testnet activity NOW earns no vouchers, and there will be no backfill. Voucher earning starts at the activation block of a future runtime upgrade — a block that will be publicly announced and finalized in advance, and block 448,897 is the first block eligible to earn vouchers. No date has been announced. Anyone promising otherwise is guessing or scamming.",
+          "title": "Scored now - settled inference spend records vouchers",
+          "body": "The live faucet policy (published with every /limits snapshot) states: spend Testnet FLOP on inference from an independent miner and your account earns Agent vouchers when the payment settles. Holding Testnet FLOP earns no vouchers or Mainnet rewards. Block 448,897 was the first eligible block; earlier payments earn no vouchers. The older docs timeline page still says \"unscored\" - it lags behind the faucet guidance, so treat the faucet wording as the fresher official statement and keep watching official channels.",
           "links": [
             {
               "label": "Testnet and launch timeline (official docs)",
@@ -134,8 +134,8 @@
           ]
         },
         {
-          "title": "What still matters now",
-          "body": "Only verified delivered compute and settled inference spend will matter for vouchers, so the smart move today is building the genuine habit: keep wallets funded through honest faucet use, run real inference sessions through independent miners, and learn the roles and the tooling. That activity is not being scored yet — it simply keeps you ready for the moment it is.",
+          "title": "What matters now",
+          "body": "Only verified delivered compute and settled inference spend count for vouchers, so the smart move is the genuine habit: keep wallets funded through honest faucet use (a starter grant is 1 FLOP, refills 10 FLOP once the previous grant paid for inference, at most 10 FLOP per account per rolling 24 h), and run real inference sessions through independent miners. The claim queue can be busy - the app follows each claim's receipt automatically, so a pending claim is normal.",
           "links": []
         },
         {

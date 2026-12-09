@@ -347,7 +347,12 @@ class WalletViewModel
             val now = Formatters.epochOfNow()
             return when (record.kind) {
                 ClaimOutcomeKind.Granted -> "Granted ${record.amountFlop ?: 0} FLOP."
-                ClaimOutcomeKind.Unknown -> "Confirming — reconciling with the same signature."
+                ClaimOutcomeKind.Unknown ->
+                    if (record.reason == "grant_pending") {
+                        "Claim accepted and queued — the app follows its receipt in the background."
+                    } else {
+                        "Confirming — reconciling with the same signature."
+                    }
                 ClaimOutcomeKind.RequiresWeb -> "This claim must be completed in the web faucet."
                 ClaimOutcomeKind.Refused ->
                     when (record.reason) {

@@ -366,6 +366,19 @@ private fun FaucetReadinessCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (faucet.queueWaiting != null) {
+                    val capacity = faucet.queueCapacity?.let { " of $it" }.orEmpty()
+                    Text(
+                        text =
+                            if (faucet.queueAccepting == false) {
+                                "Claim queue full ($capacity) — the app retries automatically."
+                            } else {
+                                "Claim queue: ${faucet.queueWaiting} waiting$capacity."
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 faucet.refillPool?.let { pool ->
                     Text(
                         text = "Refill pool: ${Formatters.formatFlop(pool.remainingFlop.toString())} FLOP remaining",

@@ -338,7 +338,10 @@ private class FakeFaucetBridge(
         address: String,
         nonce: String,
         signatureHex: String,
+        asyncClaims: Boolean,
     ): FaucetClaimV2Result = error("not used by AnnouncementRepositoryImpl")
+
+    override suspend fun faucetClaimStatus(receipt: String): FaucetClaimV2Result = error("not used by AnnouncementRepositoryImpl")
 
     override suspend fun sr25519SignMessage(
         mnemonic: String,

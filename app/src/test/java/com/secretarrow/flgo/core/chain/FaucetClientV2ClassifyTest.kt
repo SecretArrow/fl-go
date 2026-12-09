@@ -68,19 +68,57 @@ class FaucetClientV2ClassifyTest {
     }
 
     @Test
-    fun `a non-JSON WAF block page stays Unknown - never a hard Refused`() {
+    fun `a plain 4xx client error is Refused - it can never succeed on retry`() {
         val result =
             client.classify(
-                HttpResponse(code = 403, body = "<html>Request blocked by CloudFront. Access denied.</html>"),
+                HttpResponse(code = 400, body = """{"error":"invalid signature"}"""),
             )
 
-        assertEquals(ClaimOutcomeKind.Unknown, result.kind)
-        assertTrue(result.message.orEmpty().contains("blocked"))
+        assertEquals(ClaimOutcomeKind.Refused, result.kind)
+        assertEquals("invalid signature", result.message)
     }
 
     @Test
-    fun `an empty-body 429 stays Unknown`() {
-        val result = client.classify(HttpResponse(code = 429, body = ""))
+    fun `a non-JSON WAF block page is summarized as Refused with its Ray ID`() {
+        val result =
+            client.classify(
+                HttpResponse(
+                    code = 403,
+                    body = "<html>Request blocked.</html> Ray ID: 8f4a2b1c9e7d6f3a</html>",
+                    headers = mapOf("content-type" to "text/html"),
+                ),
+            )
+
+        assertEquals(ClaimOutcomeKind.Refused, result.kind)
+        assertEquals("Gateway returned an HTML error page (Ray ID 8f4a2b1c9e7d6f3a)", result.message)
+        assertEquals("8f4a2b1c9e7d6f3a", result.rayId)
+    }
+
+    @Test
+    fun `a Cloudflare 429 HTML page keeps its rate-limit summary`() {
+        val result =
+            client.classify(
+                HttpResponse(
+                    code = 429,
+                    body = "<html>Error 1015 You are being rate limited</html>",
+                    headers = mapOf("cf-ray" to "9c8d7e6f5a4b3c2d1e0f"),
+                ),
+            )
+
+        assertEquals(ClaimOutcomeKind.Refused, result.kind)
+        assertEquals("Cloudflare rate limit (1015) (Ray ID 9c8d7e6f5a4b3c2d1e0f)", result.message)
+    }
+
+    @Test
+    fun `a 5xx without a definitive reason stays Unknown - never a hard Refused`() {
+        val result = client.classify(HttpResponse(code = 502, body = """{"error":"gateway hiccup"}"""))
+
+        assertEquals(ClaimOutcomeKind.Unknown, result.kind)
+    }
+
+    @Test
+    fun `an empty-body 500 stays Unknown`() {
+        val result = client.classify(HttpResponse(code = 500, body = ""))
 
         assertEquals(ClaimOutcomeKind.Unknown, result.kind)
     }
@@ -96,7 +134,7 @@ class FaucetClientV2ClassifyTest {
     }
 
     @Test
-    fun `an agent_daily_cap window stays retryable with its next-eligible moment`() {
+    fun `an agent_daily_cap refusal keeps its next-eligible window for the scheduler`() {
         val result =
             client.classify(
                 HttpResponse(
@@ -105,9 +143,10 @@ class FaucetClientV2ClassifyTest {
                 ),
             )
 
-        // No definitive refusal reason → retryable with the SAME nonce, but
-        // the server-mandated window survives for the follow-up scheduler.
-        assertEquals(ClaimOutcomeKind.Unknown, result.kind)
+        // A definitive wallet-level refusal (SDK semantics): the same nonce
+        // would be refused again, but the server-mandated window survives
+        // for the follow-up scheduler.
+        assertEquals(ClaimOutcomeKind.Refused, result.kind)
         assertEquals(Instant.parse("2026-12-09T04:00:00Z").toEpochMilli(), result.nextEligibleAtEpochMs)
     }
 

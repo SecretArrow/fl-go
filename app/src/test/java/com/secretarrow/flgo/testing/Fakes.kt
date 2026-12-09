@@ -116,6 +116,13 @@ class FakeFlCoreBridge : FlCoreBridge {
             txHash = "0x" + "ab".repeat(32),
             transferStatus = "included",
         )
+    var faucetClaimStatusResult: FaucetClaimV2Result =
+        FaucetClaimV2Result(
+            kind = ClaimOutcomeKind.Unknown,
+            reason = "grant_pending",
+            receipt = "0x" + "11".repeat(16),
+            message = "Claim status unavailable. Reconcile the original nonce.",
+        )
     var sr25519SignResult: String = "0x" + "cd".repeat(64)
     var sr25519VerifyResult: Boolean = true
 
@@ -153,6 +160,8 @@ class FakeFlCoreBridge : FlCoreBridge {
     val faucetChainInfoCalls = mutableListOf<Unit>()
     val faucetStatusV2Calls = mutableListOf<Unit>()
     val faucetClaimSignedCalls = mutableListOf<Triple<String, String, String>>()
+    val faucetClaimSignedAsyncClaims = mutableListOf<Boolean>()
+    val faucetClaimStatusCalls = mutableListOf<String>()
     val sr25519SignCalls = mutableListOf<Pair<String, String>>()
     val sr25519VerifyCalls = mutableListOf<Triple<String, String, String>>()
     var createDidCalls: Int = 0
@@ -258,9 +267,16 @@ class FakeFlCoreBridge : FlCoreBridge {
         address: String,
         nonce: String,
         signatureHex: String,
+        asyncClaims: Boolean,
     ): FaucetClaimV2Result {
         faucetClaimSignedCalls += Triple(address, nonce, signatureHex)
+        faucetClaimSignedAsyncClaims += asyncClaims
         return faucetClaimSignedResult
+    }
+
+    override suspend fun faucetClaimStatus(receipt: String): FaucetClaimV2Result {
+        faucetClaimStatusCalls += receipt
+        return faucetClaimStatusResult
     }
 
     override suspend fun sr25519SignMessage(

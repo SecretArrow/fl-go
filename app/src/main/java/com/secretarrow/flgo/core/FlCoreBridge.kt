@@ -40,12 +40,23 @@ interface FlCoreBridge {
     /** GET /limits — full pools / caps / cooldown snapshot. */
     suspend fun faucetStatusV2(): FaucetStatusSnapshot
 
-    /** POST /v1/testnet/agent-claims with a wallet-signed claim (typed outcome). */
+    /**
+     * POST /v1/testnet/agent-claims with a wallet-signed claim (typed outcome).
+     * [asyncClaims] mirrors the /chain flag: when true the POST carries
+     * `async: true` and 202 pending receipts are followed on the status lane.
+     */
     suspend fun faucetClaimSigned(
         address: String,
         nonce: String,
         signatureHex: String,
+        asyncClaims: Boolean = false,
     ): FaucetClaimV2Result
+
+    /**
+     * GET {claimPath}/status with a held claim receipt — settles an
+     * asynchronous `grant_pending` record without re-POSTing anything.
+     */
+    suspend fun faucetClaimStatus(receipt: String): FaucetClaimV2Result
 
     /** sr25519-signs [message] with the wallet key derived from [mnemonic] (0x-hex). */
     suspend fun sr25519SignMessage(

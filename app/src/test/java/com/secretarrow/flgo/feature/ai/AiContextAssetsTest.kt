@@ -29,7 +29,7 @@ class AiContextAssetsTest {
             listOf(
                 "what-is-flop",
                 "testnet-setup",
-                "unscored-phase",
+                "scored-phase",
                 "airdrop-structure",
                 "roles",
                 "safety-anti-sybil",

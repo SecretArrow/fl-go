@@ -127,7 +127,7 @@ interface ActivityEventDao {
         FaucetClaimEntity::class,
         AnnouncementEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class FlDatabase : RoomDatabase() {
@@ -145,5 +145,17 @@ abstract class FlDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "fl_kotlin.db"
+
+        /**
+         * v2 → v3: asynchronous claim receipts (SDK 0.16.1+ faucet). Existing
+         * rows simply have no receipt; their Unknown outcomes keep reconciling
+         * by re-POSTing the same signed nonce as before.
+         */
+        val MIGRATION_2_3 =
+            object : androidx.room.migration.Migration(2, 3) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE faucet_claim ADD COLUMN receipt TEXT")
+                }
+            }
     }
 }

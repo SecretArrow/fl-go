@@ -121,6 +121,14 @@ data class FaucetStatusSnapshot(
     val faucetSigner: String? = null,
     /** True when the faucet's claim indexer is caught up with the chain. */
     val indexerReady: Boolean? = null,
+    /** Asynchronous claim queue depth: claims waiting to be paid (null when not advertised). */
+    val queueWaiting: Int? = null,
+    /** Asynchronous claim queue capacity (null when not advertised). */
+    val queueCapacity: Int? = null,
+    /** False while the claim queue refuses new work (null when not advertised). */
+    val queueAccepting: Boolean? = null,
+    /** True while the faucet holds new grants for safety (root `signingHeld`). */
+    val signingHeld: Boolean? = null,
 )
 
 /** Faucet chain identity from GET /chain; verified before any claim is signed. */
@@ -136,6 +144,8 @@ data class FaucetChainInfo(
     val rpc: String,
     val faucetBotDid: String? = null,
     val faucetBotRoom: String? = null,
+    /** True when the faucet speaks the 0.16.1+ asynchronous receipt protocol. */
+    val asyncClaims: Boolean? = null,
 )
 
 /** Transport-level result of one signed claim POST (no persistence fields). */
@@ -156,6 +166,12 @@ data class FaucetClaimV2Result(
     val rewardGuidance: String? = null,
     val inferenceSpendUrl: String? = null,
     val httpStatus: Int? = null,
+    /** Receipt of an asynchronous (202) claim — kept so reconciliation can poll the status lane. */
+    val receipt: String? = null,
+    /** True when the server shed this attempt pre-origin with `queue:"busy"` (retryable). */
+    val queueBusy: Boolean? = null,
+    /** Cloudflare request id of a summarized HTML error page (for faucet support). */
+    val rayId: String? = null,
 )
 
 /** Persisted per-wallet faucet claim state (cached on the wallet row). */
@@ -192,6 +208,8 @@ data class ClaimRecord(
     val rewardGuidance: String? = null,
     val inferenceSpendUrl: String? = null,
     val reconciled: Boolean = false,
+    /** Receipt of an asynchronous claim; reconciliation polls the status lane with it. */
+    val receipt: String? = null,
 )
 
 /** Local, honest eligibility estimate for one wallet (never a reward promise). */

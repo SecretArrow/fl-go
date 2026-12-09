@@ -74,6 +74,7 @@ object DataStoreModule {
     ): FlDatabase =
         Room
             .databaseBuilder(context, FlDatabase::class.java, FlDatabase.NAME)
+            .addMigrations(FlDatabase.MIGRATION_2_3)
             .fallbackToDestructiveMigration(false)
             .build()
 

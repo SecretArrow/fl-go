@@ -43,6 +43,8 @@ data class FaucetClaimEntity(
     val rewardGuidance: String? = null,
     val inferenceSpendUrl: String? = null,
     val reconciled: Boolean = false,
+    /** Receipt of an asynchronous (202) claim; reconciliation polls the status lane with it. */
+    val receipt: String? = null,
 )
 
 @Dao

@@ -125,6 +125,33 @@ class FlHttp(
     }
 
     /**
+     * Sends a GET that must be inspected by status (e.g. the faucet's
+     * asynchronous claim-receipt status lane, where 202/503 carry protocol
+     * meaning). Like [postJson] it never throws for HTTP statuses; only a
+     * transport failure (retried once) raises [IOException].
+     */
+    fun getRaw(
+        url: String,
+        bearerToken: String? = null,
+    ): HttpResponse {
+        val builder = Request.Builder().url(url).get()
+        bearerToken?.let { builder.header("Authorization", "Bearer $it") }
+        return execute(builder) { response ->
+            HttpResponse(
+                code = response.code,
+                body = response.body?.string().orEmpty(),
+                headers =
+                    buildMap {
+                        response.headers.names().forEach { name ->
+                            val values = response.headers(name)
+                            if (!values.isNullOrEmpty()) put(name.lowercase(), values.joinToString(", "))
+                        }
+                    },
+            )
+        }
+    }
+
+    /**
      * Executes the request, retrying exactly once when the transport itself
      * fails (unless [retryOnTransportError] is false). HTTP error statuses are
      * returned to the caller as-is.

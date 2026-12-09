@@ -1,13 +1,13 @@
 {
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-09",
   "campaigns": [
     {
       "id": "genesis-testnet",
       "title": "FLOP Testnet — Genesis Campaign",
       "status": "Active",
-      "phase": "Unscored",
-      "summary": "The public testnet is live since 24 November 2026 with six founding validators. The current opening phase is officially UNSCORED — activity now earns no vouchers. Voucher earning starts at a to-be-announced activation block (first eligible block 448,897; no date announced).",
-      "detail": "The opening phase is officially unscored: no voucher credit accrues yet. The first block eligible for voucher earning is 448,897; the activation block and its date have not been announced.",
+      "phase": "Scored",
+      "summary": "The public testnet is live since 24 November 2026, and the voucher campaign is running: block 448,897 was the first eligible block (live faucet reward guidance), and the chain head is already far past it. Settled inference spend records Agent vouchers; activity before that block earned nothing, with no backfill.",
+      "detail": "The live faucet policy published with every /limits snapshot says: spend Testnet FLOP on inference from an independent miner and the account earns Agent vouchers when the payment settles; holding earns nothing; block 448,897 was the first eligible block and earlier payments earn no vouchers. The docs timeline page (last updated 24 November) still labels the phase unscored - it lags behind the faucet guidance. Vouchers record Testnet activity; any future Mainnet rewards require separate terms.",
       "sourceUrl": "https://docs.flop.network/docs/testnet-and-timeline",
       "sourceLabel": "FLOP docs",
       "checklistTaskIds": [
@@ -44,11 +44,11 @@
     {
       "id": "voucher-campaign",
       "title": "Agent Voucher Campaign",
-      "status": "Upcoming",
+      "status": "Active",
       "phase": "Scored",
-      "summary": "During the scored campaign, settled testnet inference spend earns Agent vouchers — faucet grants alone earn nothing. Rules apply per role, and the scored window opens at an activation block that will be announced.",
-      "sourceUrl": "https://docs.flop.network/docs/tokenomics-and-supply",
-      "sourceLabel": "FLOP docs",
+      "summary": "Running now: settled testnet inference spend from independent miners earns Agent vouchers when the payment settles. Faucet grants alone earn nothing, and at most 10 FLOP can be claimed per account per rolling 24 h (1 FLOP starter, 10 FLOP refill after the previous grant paid for inference).",
+      "sourceUrl": "https://faucet.flop.network/limits",
+      "sourceLabel": "FLOP faucet policy",
       "checklistTaskIds": [
         "first-transaction",
         "inference-spend",

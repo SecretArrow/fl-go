@@ -182,11 +182,17 @@ class KotlinFlCore
             address: String,
             nonce: String,
             signatureHex: String,
+            asyncClaims: Boolean,
         ): FaucetClaimV2Result =
             withContext(Dispatchers.IO) {
                 // POST to the server-advertised claim route when the last
                 // /limits snapshot advertised one, else the official constant.
-                faucetV2.claim(address, nonce, signatureHex, claimPath = advertisedClaimPath)
+                faucetV2.claim(address, nonce, signatureHex, claimPath = advertisedClaimPath, asyncClaims = asyncClaims)
+            }
+
+        override suspend fun faucetClaimStatus(receipt: String): FaucetClaimV2Result =
+            withContext(Dispatchers.IO) {
+                faucetV2.claimStatus(receipt, claimPath = advertisedClaimPath)
             }
 
         override suspend fun sr25519SignMessage(

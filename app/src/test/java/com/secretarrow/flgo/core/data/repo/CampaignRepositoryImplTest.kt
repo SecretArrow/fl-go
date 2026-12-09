@@ -89,7 +89,7 @@ class CampaignRepositoryImplTest {
 
             assertEquals("FLOP Testnet — Genesis Campaign", genesis.title)
             assertEquals(CampaignStatus.Active, genesis.status)
-            assertEquals(CampaignPhase.Unscored, genesis.phase)
+            assertEquals(CampaignPhase.Scored, genesis.phase)
             assertEquals("https://docs.flop.network/docs/testnet-and-timeline", genesis.sourceUrl)
             assertEquals("FLOP docs", genesis.sourceLabel)
             assertTrue(genesis.summary.contains("24 November 2026"))
@@ -118,7 +118,7 @@ class CampaignRepositoryImplTest {
             assertEquals("https://docs.flop.network/docs/testnet-and-timeline", genesis.keyDates[0].url)
 
             val voucher = campaigns.single { it.id == "voucher-campaign" }
-            assertEquals(CampaignStatus.Upcoming, voucher.status)
+            assertEquals(CampaignStatus.Active, voucher.status)
             assertEquals(CampaignPhase.Scored, voucher.phase)
             assertFalse(voucher.estimate)
             // Dates absent — nothing was invented.
