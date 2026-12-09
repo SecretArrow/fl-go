@@ -66,6 +66,12 @@ class AiRepositoryImplTest {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** updatedAt as written in the bundled guide asset — the prompt must mirror the asset, not a pinned date. */
+    private fun bundledGuideUpdatedAt(): String {
+        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
+    }
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -216,7 +222,7 @@ class AiRepositoryImplTest {
             assertEquals(AiRole.System, messages.first().role)
             val systemPrompt = messages.first().content
             assertTrue(systemPrompt.contains("You are FL Assistant"))
-            assertTrue(systemPrompt.contains("(Guide updated 2026-12-08)"))
+            assertTrue(systemPrompt.contains("(Guide updated ${bundledGuideUpdatedAt()})"))
             assertTrue(systemPrompt.contains("User progress: 1 of 2 airdrop tasks done."))
             assertEquals(AiRole.User, messages.last().role)
             assertEquals("hello", messages.last().content)

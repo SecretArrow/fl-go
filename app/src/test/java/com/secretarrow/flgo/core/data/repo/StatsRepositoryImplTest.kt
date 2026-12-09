@@ -9,6 +9,12 @@ import com.secretarrow.flgo.testing.testMinerInfo
 import com.secretarrow.flgo.testing.testNetworkStats
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +41,18 @@ class StatsRepositoryImplTest {
         repo = StatsRepositoryImpl(bridge, context, newTestDataStore("stats"))
     }
 
+    /** headBlock as written in the bundled stats_fallback.json asset. */
+    private fun bundledHeadBlock(): Long = bundledAsset()["headBlock"]!!.jsonPrimitive.long
+
+    /** readyMiners as written in the bundled stats_fallback.json asset. */
+    private fun bundledReadyMiners(): Int = bundledAsset()["readyMiners"]!!.jsonPrimitive.int
+
+    private fun bundledAsset(): JsonObject {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val text = context.assets.open("stats_fallback.json").bufferedReader().use { it.readText() }
+        return Json.parseToJsonElement(text).jsonObject
+    }
+
     @Test
     fun `refresh persists fresh stats and leaderboard`() =
         runTest {
@@ -56,10 +74,12 @@ class StatsRepositoryImplTest {
 
             val fallback = repo.refresh()
 
-            // Bundled snapshot: assets/stats_fallback.json (headBlock 1017623, readyMiners 171),
-            // degraded with updatedAt = null to mark it stale.
-            assertEquals(1_017_623L, fallback.headBlock)
-            assertEquals(171, fallback.readyMiners)
+            // Bundled snapshot: assets/stats_fallback.json — the assertions
+            // derive from the asset itself so content refreshes never break
+            // this test; the degraded shape (updatedAt = null to mark it
+            // stale, no GPU data, empty leaderboard) stays pinned.
+            assertEquals(bundledHeadBlock(), fallback.headBlock)
+            assertEquals(bundledReadyMiners(), fallback.readyMiners)
             assertEquals(0.0, fallback.feeMultiplier, 0.0)
             assertEquals("0", fallback.minEscrowFlop)
             assertEquals("0", fallback.recommendedDailyGrantFlop)

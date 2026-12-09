@@ -31,6 +31,12 @@ class GuideViewModelTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
+    /** updatedAt as written in the bundled asset — the VM must mirror the asset, not a pinned date. */
+    private fun bundledGuideUpdatedAt(): String {
+        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
+    }
+
     @Test
     fun `loading the bundled guide succeeds`() =
         runTest {
@@ -40,7 +46,7 @@ class GuideViewModelTest {
 
             assertNull(state.error)
             assertNotNull(state.guide)
-            assertEquals("2026-12-08", state.guide?.updatedAt)
+            assertEquals(bundledGuideUpdatedAt(), state.guide?.updatedAt)
         }
 
     @Test
@@ -63,7 +69,7 @@ class GuideViewModelTest {
             vm.retry()
             val state = vm.uiState.first { !it.loading }
 
-            assertEquals("2026-12-08", state.guide?.updatedAt)
+            assertEquals(bundledGuideUpdatedAt(), state.guide?.updatedAt)
             assertNull(state.error)
         }
 }

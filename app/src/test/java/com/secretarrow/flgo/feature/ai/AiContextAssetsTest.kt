@@ -14,11 +14,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class AiContextAssetsTest {
+    /** updatedAt as written in the bundled asset — the loader must mirror the asset, not a pinned date. */
+    private fun bundledGuideUpdatedAt(): String {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
+    }
+
     @Test
     fun `loadGuide reads the bundled guide asset`() {
         val guide: GuideContent? = AiContext.loadGuide(ApplicationProvider.getApplicationContext())
         assertNotNull(guide)
-        assertEquals("2026-12-08", guide?.updatedAt)
+        assertEquals(bundledGuideUpdatedAt(), guide?.updatedAt)
     }
 
     @Test
@@ -45,7 +52,7 @@ class AiContextAssetsTest {
     fun `bundled guide feeds section titles into the system prompt`() {
         val guide = AiContext.loadGuide(ApplicationProvider.getApplicationContext())!!
         val prompt = AiContext.buildSystemPrompt(guide, emptyList(), null, faucet = null)
-        assertTrue(prompt.contains("(Guide updated 2026-12-08)"))
+        assertTrue(prompt.contains("(Guide updated ${bundledGuideUpdatedAt()})"))
         assertTrue(prompt.contains("- What is FLOP?:"))
         assertTrue(prompt.contains("- Safety and anti-sybil rules:"))
         assertTrue(prompt.contains("User progress: 0 of 0 airdrop tasks done."))

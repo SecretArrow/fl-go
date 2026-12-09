@@ -144,7 +144,7 @@ class FaucetRepositoryImplTest {
         }
 
     @Test
-    fun `claim mirrors the chain asyncClaims flag into the signed POST`() =
+    fun `claim mirrors an advertised asyncClaims flag into the signed POST`() =
         runTest {
             insertWalletRow()
             bridge.faucetChainInfoResult = testnetChainInfo().copy(asyncClaims = true)
@@ -153,11 +153,20 @@ class FaucetRepositoryImplTest {
             repo.claim(ACCOUNT_ID)
 
             assertEquals(listOf(true), bridge.faucetClaimSignedAsyncClaims)
+        }
 
-            // Without the advertised flag nothing is sent asynchronously.
-            bridge.faucetClaimSignedAsyncClaims.clear()
+    @Test
+    fun `claim without an advertised asyncClaims flag posts synchronously`() =
+        runTest {
+            // A fresh database per test method: a Granted claim arms both the
+            // per-wallet cooldown and the per-IP estimate, so the mirror check
+            // for the synchronous lane runs on its own wallet + claim history.
+            insertWalletRow()
             bridge.faucetChainInfoResult = testnetChainInfo().copy(asyncClaims = null)
+            repo.refreshStatus()
+
             repo.claim(ACCOUNT_ID)
+
             assertEquals(listOf(false), bridge.faucetClaimSignedAsyncClaims)
         }
 

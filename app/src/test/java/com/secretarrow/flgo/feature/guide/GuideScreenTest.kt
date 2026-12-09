@@ -1,6 +1,8 @@
 package com.secretarrow.flgo.feature.guide
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -35,6 +37,13 @@ class GuideScreenTest {
 
     private val nav = RecordingNav()
 
+    /** updatedAt as written in the bundled asset — the screen must mirror the asset, not a pinned date. */
+    private fun bundledGuideUpdatedAt(): String {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
+    }
+
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -54,7 +63,7 @@ class GuideScreenTest {
         composeRule.onNodeWithText("FLOP field guide").assertIsDisplayed()
         waitForText("Never share your seed phrase")
         composeRule.onNodeWithText("Never share your seed phrase", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Bundled 2026-12-08", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Bundled ${bundledGuideUpdatedAt()}", substring = true).assertIsDisplayed()
     }
 
     @Test
