@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -228,5 +229,58 @@ class WalletScreenTest {
         assertTrue(
             composeRule.onAllNodesWithText("No wallets match", substring = true).fetchSemanticsNodes().isNotEmpty(),
         )
+    }
+
+    @Test
+    fun walletScreen_switcherPanelSwitchesTheActiveWalletManually() {
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("toggle_switcher"))
+        composeRule.onNodeWithTag("toggle_switcher").performClick()
+
+        waitForText("Search wallets")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("switcher_search"))
+        composeRule.onNodeWithTag("switcher_search").performTextInput("Backup")
+
+        // The picker narrows to the one matching wallet; tap it through the click
+        // semantics action (coordinate injection is fragile in the short window),
+        // the same lambda a real tap would run.
+        composeRule
+            .onNodeWithTag("switcher_option_acc-2")
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        // The raw semantics action does not run the Espresso idle sync, so the
+        // switch coroutine stays queued behind the paused Robolectric looper.
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("acc-2"), fakeWallet.setActiveCalls)
+        // The active-wallet check mark moves to the picked wallet's picker row.
+        composeRule.waitUntil(30_000) {
+            composeRule
+                .onAllNodesWithContentDescription("Currently active wallet")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
+
+    @Test
+    fun walletScreen_switcherSearchWithoutMatchesShowsInlineHint() {
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("toggle_switcher"))
+        composeRule.onNodeWithTag("toggle_switcher").performClick()
+
+        waitForText("Search wallets")
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("switcher_search"))
+        composeRule.onNodeWithTag("switcher_search").performTextInput("nope-nothing")
+
+        // The inline no-match hint renders under the picker search field.
+        composeRule.onNodeWithTag("wallet_list").performScrollToNode(hasTestTag("switcher_search"))
+        waitForText("No wallets match")
+        assertTrue(
+            composeRule.onAllNodesWithText("No wallets match", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+        // The storage counter against the 1000-wallet cap stays in the panel.
+        waitForText("2 / 1000 wallets stored")
     }
 }

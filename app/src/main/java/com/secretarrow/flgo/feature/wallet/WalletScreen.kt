@@ -1,6 +1,7 @@
 package com.secretarrow.flgo.feature.wallet
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -109,6 +110,7 @@ private fun WalletContent(
     var faucetExpanded by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var switcherExpanded by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(copied) {
         if (copied) {
@@ -184,6 +186,14 @@ private fun WalletContent(
                 ActiveWalletCard(
                     account = active,
                     nowMs = nowMs,
+                    switcher =
+                        WalletSwitcherState(
+                            accounts = state.accounts,
+                            activeId = active.id,
+                            expanded = switcherExpanded,
+                            onToggle = { switcherExpanded = !switcherExpanded },
+                            onSwitch = { id -> viewModel.setActive(id) },
+                        ),
                     onCopyAddress = { address ->
                         copied = true
                         copyToClipboard(context, address)
@@ -393,11 +403,15 @@ private fun WalletSearchField(
     )
 }
 
-/** Active wallet header: name, address, balance, claim-state chip and quick claim. */
+/**
+ * Active wallet header: name, address, balance, claim-state chip, quick claim
+ * and the inline manual wallet switcher ([WalletSwitcher]).
+ */
 @Composable
 private fun ActiveWalletCard(
     account: WalletAccount,
     nowMs: Long,
+    switcher: WalletSwitcherState,
     onCopyAddress: (String) -> Unit,
     onClaim: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -406,6 +420,7 @@ private fun ActiveWalletCard(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
                 .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                 .padding(16.dp)
@@ -448,6 +463,7 @@ private fun ActiveWalletCard(
                     .fillMaxWidth()
                     .testTag("active_claim"),
         )
+        WalletSwitcher(state = switcher)
     }
 }
 

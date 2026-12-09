@@ -208,8 +208,9 @@ internal fun WalletRow(
     }
 }
 
+/** Shared "ACTIVE" pill used by the wallet rows and the switcher picker. */
 @Composable
-private fun ActiveBadge() {
+internal fun ActiveBadge() {
     Text(
         text = "ACTIVE",
         style = MaterialTheme.typography.labelSmall,
