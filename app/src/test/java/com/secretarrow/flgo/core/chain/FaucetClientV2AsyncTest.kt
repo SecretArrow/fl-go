@@ -318,7 +318,12 @@ class FaucetClientV2AsyncTest {
                 .Builder()
                 .code(200)
                 .body(
-                    """{"network":"testnet","chain":"FLOP Testnet","genesisHash":"0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800","asyncClaims":true,"ss58Format":42,"decimals":18,"tokenSymbol":"FLOP","rpc":"wss://testnet.flop.network"}""",
+                    """
+                    {"network":"testnet","chain":"FLOP Testnet",
+                     "genesisHash":"0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800",
+                     "asyncClaims":true,"ss58Format":42,"decimals":18,
+                     "tokenSymbol":"FLOP","rpc":"wss://testnet.flop.network"}
+                    """.trimIndent(),
                 ).build(),
         )
         try {
