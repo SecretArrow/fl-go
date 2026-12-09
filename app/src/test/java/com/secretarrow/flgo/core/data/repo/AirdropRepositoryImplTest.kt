@@ -53,12 +53,13 @@ class AirdropRepositoryImplTest {
 
             assertEquals(8, byCategory[TaskCategory.Setup])
             assertEquals(6, byCategory[TaskCategory.Daily])
-            assertEquals(6, byCategory[TaskCategory.Advanced])
+            assertEquals(7, byCategory[TaskCategory.Advanced])
             assertEquals(6, byCategory[TaskCategory.Safety])
             // Sentinel tasks of the refreshed catalog land in the right buckets.
             assertEquals(TaskCategory.Setup, tasks.first { it.id == "batch-wallet-setup" }.category)
             assertEquals(TaskCategory.Daily, tasks.first { it.id == "signed-faucet-claim" }.category)
             assertEquals(TaskCategory.Advanced, tasks.first { it.id == "track-activation-block" }.category)
+            assertEquals(TaskCategory.Advanced, tasks.first { it.id == "free-broker-no-vouchers" }.category)
             assertEquals(TaskCategory.Safety, tasks.first { it.id == "review-ip-limits" }.category)
         }
 
