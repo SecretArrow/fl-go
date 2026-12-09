@@ -7,7 +7,8 @@ testnet participation — multi-wallet management, signed faucet claims, campaig
 tracking and AI-assisted research. v1.1.0 was the first feature release of FL GO;
 v1.2.0 sharpened the faucet success rate; v1.3.0 makes every flow native and
 in-app; v1.3.1 adopts the faucet's new asynchronous claim protocol and
-refreshes the campaign knowledge base.
+refreshes the campaign knowledge base; v1.3.2 adds the manual wallet switcher
+picker on the wallet hub.
 
 The FLOP public testnet has been live since 24 November 2026. The voucher
 campaign is running: the faucet's live reward guidance (published with every
@@ -71,6 +72,21 @@ never promises rewards and never breaks the anti-sybil rules.
 - **Encrypted backup** — explicit, passphrase-protected multi-wallet export
   (passphrase → PBKDF2 → AES-GCM over JSON with encrypted seeds) with
   validated import.
+
+## What's new in v1.3.2
+
+**Manual wallet switcher picker.** The active-wallet card on the wallet hub
+now carries a "Switch wallet" toggle that opens an inline picker — no dialogs,
+same inline-first language as the rest of the app. The picker has its own
+search field over names and addresses, lists up to 30 nearest matches with
+the ACTIVE pill, address and balance, shows a refine hint when more matches
+overflow, and keeps the storage counter against the 1000-wallet cap in view.
+Picking a row goes through the same explicit manual `setActive` path as
+tapping a list row — nothing is selected implicitly, batch creation still
+never changes the active wallet — and the panel stays open so several
+wallets can be compared back to back. Covered by two new Robolectric screen
+tests (manual switch through the picker, and the inline no-match hint with
+the cap counter).
 
 ## What's new in v1.3.1
 
