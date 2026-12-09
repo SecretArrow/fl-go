@@ -8,7 +8,8 @@ tracking and AI-assisted research. v1.1.0 was the first feature release of FL GO
 v1.2.0 sharpened the faucet success rate; v1.3.0 makes every flow native and
 in-app; v1.3.1 adopts the faucet's new asynchronous claim protocol and
 refreshes the campaign knowledge base; v1.3.2 adds the manual wallet switcher
-picker on the wallet hub.
+picker on the wallet hub; v1.3.3 ships a second full official-sources sweep of
+the bundled knowledge base.
 
 The FLOP public testnet has been live since 24 November 2026. The voucher
 campaign is running: the faucet's live reward guidance (published with every
@@ -72,6 +73,38 @@ never promises rewards and never breaks the anti-sybil rules.
 - **Encrypted backup** — explicit, passphrase-protected multi-wallet export
   (passphrase → PBKDF2 → AES-GCM over JSON with encrypted seeds) with
   validated import.
+
+## What's new in v1.3.3
+
+**Second full official-sources sweep.** The bundled guide, campaign list, task
+catalog and offline stats were re-read against the official docs corpus (nine
+pages that feed the app, including the 27 November official-links page, the
+1 December agent onboarding FAQ, the 4/8 December free-broker and validator-
+seats pages), the GitHub releases feed, the live faucet `/limits` and the
+flopmesh indexer — with community summaries of the X announcements
+cross-checked but never written in as fact. What the app now knows:
+
+- a faucet grant by itself earns no airdrop credit — only eligible, settled
+  Testnet inference spend counts; Self/BrightID add no multiplier; Devnet
+  earns nothing (official agent onboarding FAQ);
+- the free sponsored broker (broker.testnet.flop.network) earns callers no
+  vouchers, and the official sponsor register excludes sponsored-channel
+  vouchers from any future mainnet distribution (D-0556/D-0557) — a new task
+  teaches the difference (catalog now 27 tasks);
+- validator seats: six founding validators, first seats one at a time,
+  additional seats open since 8 December (max 5 per team), 50-active-in-24h
+  target + 25% daily growth, host floor 8 dedicated cores / 32 GB RAM;
+- miner bond numbers (10,000 FLOP base + ~0.025 FLOP per calibrated Gₙ/s) and
+  the testnet-20261128 miner pack requirements;
+- the official website timeline is now in the guide: snapshot frozen at a
+  published finalized block, review with dispute window, genesis Q1 2027 —
+  scored-phase dates provisional; the earn-to-unlock rules stay marked
+  "ratified but not yet built";
+- SDK pins refreshed (sdk 0.17.0, cli 0.12.0 — both 9 December; pi 0.3.9;
+  python-sdk 0.7.1), the official-links page lists the full social surface
+  (X/YouTube/TikTok + GitHub — and no official Discord/Telegram/Reddit/Medium,
+  security@flop.finance the only email);
+- offline stats refreshed: head 1,180,691 · 335 ready miners (17:47 UTC).
 
 ## What's new in v1.3.2
 
