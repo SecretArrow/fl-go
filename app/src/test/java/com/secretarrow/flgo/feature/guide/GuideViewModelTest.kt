@@ -33,7 +33,12 @@ class GuideViewModelTest {
 
     /** updatedAt as written in the bundled asset — the VM must mirror the asset, not a pinned date. */
     private fun bundledGuideUpdatedAt(): String {
-        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        val text =
+            context
+                .assets
+                .open("guide.json")
+                .bufferedReader()
+                .use { it.readText() }
         return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
     }
 

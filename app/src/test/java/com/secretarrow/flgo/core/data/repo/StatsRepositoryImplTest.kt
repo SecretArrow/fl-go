@@ -49,7 +49,12 @@ class StatsRepositoryImplTest {
 
     private fun bundledAsset(): JsonObject {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val text = context.assets.open("stats_fallback.json").bufferedReader().use { it.readText() }
+        val text =
+            context
+                .assets
+                .open("stats_fallback.json")
+                .bufferedReader()
+                .use { it.readText() }
         return Json.parseToJsonElement(text).jsonObject
     }
 

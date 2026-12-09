@@ -17,7 +17,12 @@ class AiContextAssetsTest {
     /** updatedAt as written in the bundled asset — the loader must mirror the asset, not a pinned date. */
     private fun bundledGuideUpdatedAt(): String {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        val text =
+            context
+                .assets
+                .open("guide.json")
+                .bufferedReader()
+                .use { it.readText() }
         return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
     }
 

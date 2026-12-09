@@ -2,12 +2,12 @@ package com.secretarrow.flgo.feature.guide
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import com.secretarrow.flgo.core.designsystem.FlTheme
 import com.secretarrow.flgo.testing.HiltTestActivity
 import com.secretarrow.flgo.testing.RecordingNav
@@ -40,7 +40,12 @@ class GuideScreenTest {
     /** updatedAt as written in the bundled asset — the screen must mirror the asset, not a pinned date. */
     private fun bundledGuideUpdatedAt(): String {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val text = context.assets.open("guide.json").bufferedReader().use { it.readText() }
+        val text =
+            context
+                .assets
+                .open("guide.json")
+                .bufferedReader()
+                .use { it.readText() }
         return Regex("\"updatedAt\"\\s*:\\s*\"([^\"]+)\"").find(text)!!.groupValues[1]
     }
 
