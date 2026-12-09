@@ -6,14 +6,17 @@ Room, DataStore, WorkManager, Navigation 3, Material 3, OkHttp) for honest
 testnet participation — multi-wallet management, signed faucet claims, campaign
 tracking and AI-assisted research. v1.1.0 was the first feature release of FL GO;
 v1.2.0 sharpened the faucet success rate; v1.3.0 makes every flow native and
-in-app and fixes the audited reliability bugs listed below.
+in-app; v1.3.1 adopts the faucet's new asynchronous claim protocol and
+refreshes the campaign knowledge base.
 
-The FLOP public testnet has been live since 24 November 2026 and is currently
-**officially unscored**: activity today earns no vouchers. Voucher earning starts
-at the publicly announced, finalized activation block of a future runtime upgrade
-(first eligible block 448,897, no backfill, no date announced). FL GO keeps you
-ready and honest for that moment — it never promises rewards and never breaks
-the anti-sybil rules.
+The FLOP public testnet has been live since 24 November 2026. The voucher
+campaign is running: the faucet's live reward guidance (published with every
+/limits snapshot) names block 448,897 as the first block eligible for vouchers,
+and the chain head is already far past it — settled inference spend records
+Agent vouchers, with no backfill for earlier activity. The older docs timeline
+page still labels the phase "unscored"; FL GO treats the faucet guidance as
+the fresher official statement. FL GO keeps you honest for the campaign — it
+never promises rewards and never breaks the anti-sybil rules.
 
 > **FL GO is an independent community helper, not an official FLOP Labs
 > product.** No FLOP token is on sale anywhere; anyone asking for your seed
@@ -68,6 +71,43 @@ the anti-sybil rules.
 - **Encrypted backup** — explicit, passphrase-protected multi-wallet export
   (passphrase → PBKDF2 → AES-GCM over JSON with encrypted seeds) with
   validated import.
+
+## What's new in v1.3.1
+
+**Asynchronous faucet claims (the 0.16.1+ / SDK 0.17.0 protocol).** The live
+faucet changed its claim contract on 9 December: `GET /chain` now advertises
+`asyncClaims`, agent claims can answer `HTTP 202 {status:"pending",
+receipt}` and the receipt must be followed on
+`GET /v1/testnet/agent-claims/status` with a Bearer token. The old sync
+client misread every queued claim as an unknown failure — while dozens of
+grants sat in the queue. FL GO now mirrors the official SDK exactly:
+
+- claims POST with `async: true` when the faucet advertises it, and follow
+  pending receipts within one 30 s request deadline (server `Retry-After`
+  between polls, 503 `queue:"busy"` status answers retried inside the
+  deadline);
+- a receipt that cannot settle yet is an honest `grant_pending` record that
+  KEEPS its receipt — background reconciliation settles it on the read-only
+  status lane without re-POSTing anything;
+- classification mirrors the SDK: only a definitive `transfer_failed` (502)
+  closes a receipt-held claim; plain 4xx refusals (bad signature) are final;
+  5xx/408 without a definitive reason stay retryable Unknown; proxy/WAF
+  HTML pages are summarized with their Cloudflare Ray ID instead of echoed;
+- one pre-origin `faucet_busy` + `queue:"busy"` shed (503) is retried
+  in-request with the SAME signed bytes after 1–36 s;
+- `/limits` now also parses the claim queue (`agent.queue`:
+  waiting/capacity/accepting) and `signingHeld`; the dashboard shows the
+  queue depth, and a full queue is an honest auto-retry blocker instead of
+  a failed claim;
+- the `faucet_claim.receipt` column ships via a real Room v2→v3 migration —
+  no destructive reset of your history.
+
+**Knowledge base refresh.** The voucher campaign is marked live (faucet
+reward guidance: block 448,897 was the first eligible block; settled
+inference spend records Agent vouchers; holding earns nothing), grant sizes
+updated to the live policy (1 FLOP starter / 10 FLOP refill / 10 FLOP per
+account per rolling 24 h), and the offline stats fallback refreshed (head
+block 1,175,225 · 303 ready miners as of 9 December 2026).
 
 ## What's new in v1.3.0
 
