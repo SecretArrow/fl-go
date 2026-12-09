@@ -33,11 +33,11 @@ class AirdropRepositoryImplTest {
     }
 
     @Test
-    fun `loads all twenty-six tasks from the bundled catalog`() =
+    fun `loads all twenty-seven tasks from the bundled catalog`() =
         runTest {
             val tasks = repo.tasks.first()
 
-            assertEquals(26, tasks.size)
+            assertEquals(27, tasks.size)
             assertEquals("create-wallet", tasks.first().id)
             assertEquals(TaskCategory.Setup, tasks.first().category)
         }
@@ -105,7 +105,7 @@ class AirdropRepositoryImplTest {
 
             val pairs = repo.taskWithProgress().first()
 
-            assertEquals(26, pairs.size)
+            assertEquals(27, pairs.size)
             val (task, state) = pairs.first { it.first.id == "check-stats" }
             assertEquals(task.id, state.taskId)
             assertTrue(state.done)

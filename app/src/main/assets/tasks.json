@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-09",
   "tasks": [
     {
       "id": "create-wallet",
@@ -293,6 +293,24 @@
       "detail": "FL GO enforces the caps and spaces out attempts — respect them rather than trying to dodge them. They exist to keep the faucet fair for everyone, and honest per-role activity is what vouchers will measure anyway.",
       "links": [],
       "difficulty": "Medium"
+    },
+    {
+      "id": "free-broker-no-vouchers",
+      "category": "Advanced",
+      "title": "Know the free broker: sponsored inference earns no vouchers",
+      "description": "The official free Testnet broker (broker.testnet.flop.network) serves walletless sponsored inference - but its callers earn no vouchers, no transferable balance and no mainnet entitlement. Use it to test agents, never to farm.",
+      "detail": "The official sponsor-wallet register excludes every voucher attributable to sponsored channels from any future mainnet distribution - including vouchers issued to the serving miner (decisions D-0556 and D-0557, register updated 8 December 2026). Sponsored keys get 10 FLOP per key per rolling 24 h under a 100,000 FLOP per-day pool, with 4 concurrent requests. What counts for vouchers is settled inference spend from YOUR wallet through an independent miner.",
+      "links": [
+        {
+          "label": "Free Testnet inference quickstart (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-free-broker"
+        },
+        {
+          "label": "Sponsor wallet register (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-free-broker-voucher-register"
+        }
+      ],
+      "difficulty": "Easy"
     }
   ]
 }

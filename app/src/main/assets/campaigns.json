@@ -7,7 +7,7 @@
       "status": "Active",
       "phase": "Scored",
       "summary": "The public testnet is live since 24 November 2026, and the voucher campaign is running: block 448,897 was the first eligible block (live faucet reward guidance), and the chain head is already far past it. Settled inference spend records Agent vouchers; activity before that block earned nothing, with no backfill.",
-      "detail": "The live faucet policy published with every /limits snapshot says: spend Testnet FLOP on inference from an independent miner and the account earns Agent vouchers when the payment settles; holding earns nothing; block 448,897 was the first eligible block and earlier payments earn no vouchers. The docs timeline page (last updated 24 November) still labels the phase unscored - it lags behind the faucet guidance. Vouchers record Testnet activity; any future Mainnet rewards require separate terms.",
+      "detail": "The live faucet policy published with every /limits snapshot says: spend Testnet FLOP on inference from an independent miner and the account earns Agent vouchers when the payment settles; holding earns nothing; block 448,897 was the first eligible block and earlier payments earn no vouchers. The docs timeline page (last updated 24 November) still labels the phase unscored - it lags behind the faucet guidance. The official website publishes the planned sequence: scored phase up to about 90 days (dates and rules provisional), a snapshot frozen at a published finalized block, a review with a dispute window over the allocation list and its hash, and genesis in Q1 2027. Testnet chain state is not migrated; only the allocation is carried forward. Vouchers record Testnet activity; any future Mainnet rewards require separate terms.",
       "sourceUrl": "https://docs.flop.network/docs/testnet-and-timeline",
       "sourceLabel": "FLOP docs",
       "checklistTaskIds": [
@@ -46,7 +46,7 @@
       "title": "Agent Voucher Campaign",
       "status": "Active",
       "phase": "Scored",
-      "summary": "Running now: settled testnet inference spend from independent miners earns Agent vouchers when the payment settles. Faucet grants alone earn nothing, and at most 10 FLOP can be claimed per account per rolling 24 h (1 FLOP starter, 10 FLOP refill after the previous grant paid for inference).",
+      "summary": "Running now: settled testnet inference spend from independent miners earns Agent vouchers when the payment settles. A faucet grant alone earns nothing, the free sponsored broker earns callers nothing, and at most 10 FLOP can be claimed per account per rolling 24 h (1 FLOP starter, 10 FLOP refill after the previous grant paid for inference).",
       "sourceUrl": "https://faucet.flop.network/limits",
       "sourceLabel": "FLOP faucet policy",
       "checklistTaskIds": [
@@ -65,7 +65,7 @@
       "title": "Validator Onboarding — 50 Founding Seats",
       "status": "Active",
       "phase": "Unscored",
-      "summary": "Registration is open for the first 50 founding validator seats through the Testnet Operator Hub. The validator set eventually grows to 1,000 validators, of which 100 are active in consensus.",
+      "summary": "Testnet validator seats: six founding validators run today; first seats are confirmed one at a time after a passing host check, and additional seats opened on 8 December 2026 (up to 5 per team, first seats funded first). Opening target: 50 active validators within 24 hours of genesis, then 25% daily growth as applicants qualify. The mainnet set is capped at 1,000 validators.",
       "sourceUrl": "https://flop.finance/testnet",
       "sourceLabel": "FLOP Testnet Operator Hub",
       "checklistTaskIds": [
@@ -75,14 +75,15 @@
       ],
       "rewardSummary": null,
       "keyDates": [],
-      "estimate": false
+      "estimate": false,
+      "detail": "Seat schedule per the official docs page (updated 8 December 2026): founding six seats (one team, approved exception); first seats confirmed one at a time on each team's registration issue after a passing host check and promoted into the active set in batches; additional seats open since 8 December 2026, up to five seats per team in total. Host requirements (operator policy): Linux amd64 bare metal or a VM on a physical host only your team uses, at least 8 dedicated physical cores and 32 GB RAM, no public RPC node on the same machine. The 50-in-24h figure is an operational target, not a promise of a seat."
     },
     {
       "id": "mining-onboarding",
       "title": "Miner Onboarding",
       "status": "Active",
       "phase": "Unscored",
-      "summary": "GPU miners (≥23,774 MiB VRAM, e.g. 24 GB cards) join via the testnet miner pack; sponsor bonds may be posted by approved sponsors. Verified compute delivered is what counts — idle capacity earns nothing.",
+      "summary": "GPU miners (at least 23,774 MiB VRAM, e.g. 24 GB cards) join via the official testnet miner pack testnet-20261128 (Ubuntu 22.04/24.04, Docker + NVIDIA container toolkit, public DNS with TCP 80/443); individual stakes are sponsored through the faucet, and fleets with at least 10 H100-equivalents can apply for bulk sponsorship. Verified compute delivered is what counts — idle capacity earns nothing.",
       "sourceUrl": "https://docs.flop.network/docs/miner-faq",
       "sourceLabel": "FLOP docs",
       "checklistTaskIds": [
