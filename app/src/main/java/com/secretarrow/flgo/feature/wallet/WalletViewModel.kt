@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -86,6 +87,8 @@ sealed interface WalletUiState {
         val walletCount: Int,
         val searchQuery: String,
         val faucet: FaucetStatusSnapshot?,
+        /** Local starter/refill prediction for the ACTIVE wallet (null until computed). */
+        val claimPrediction: ClaimEligibility?,
         val claim: ClaimFlowUi,
         val refreshing: Boolean,
         val offline: Boolean,
@@ -117,6 +120,7 @@ class WalletViewModel
             val offline: Boolean = false,
             val searchQuery: String = "",
             val actionError: String? = null,
+            val eligibility: ClaimEligibility? = null,
         )
 
         private val live = MutableStateFlow(Live())
@@ -150,6 +154,7 @@ class WalletViewModel
                             walletCount = accounts.size,
                             searchQuery = liveState.searchQuery,
                             faucet = faucet,
+                            claimPrediction = if (active == null) null else liveState.eligibility,
                             claim = liveState.claim,
                             refreshing = liveState.refreshing,
                             offline = liveState.offline,
@@ -162,6 +167,7 @@ class WalletViewModel
 
         init {
             refresh()
+            observeClaimPrediction()
         }
 
         /** Reloads the faucet status and the ACTIVE account balance (async, inline). */
@@ -177,6 +183,10 @@ class WalletViewModel
                     }
                     val refreshed = runCatching { faucetRepo.refreshStatus() }.getOrNull()
                     if (refreshed == null) offline = true
+                    if (active != null) {
+                        runCatching { faucetRepo.claimEligibility(active.id) }
+                            .onSuccess { eligibility -> live.update { it.copy(eligibility = eligibility) } }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -185,6 +195,36 @@ class WalletViewModel
                     offline = true
                 } finally {
                     live.update { it.copy(refreshing = false, offline = offline) }
+                }
+            }
+        }
+
+        /**
+         * Keeps the starter/refill prediction in sync with the ACTIVE wallet. The
+         * account row itself is the key: it re-emits on wallet switches AND on
+         * claim-state / balance updates (after a claim or a balance refresh), so
+         * the mode chip always reflects the freshest local estimate. A failing
+         * eligibility call only clears the prediction — the server keeps the
+         * final word on every rule either way.
+         */
+        private fun observeClaimPrediction() {
+            viewModelScope.launch {
+                try {
+                    walletRepo.activeAccount
+                        .distinctUntilChanged()
+                        .collectLatest { account ->
+                            if (account == null) {
+                                live.update { it.copy(eligibility = null) }
+                            } else {
+                                runCatching { faucetRepo.claimEligibility(account.id) }
+                                    .onSuccess { eligibility -> live.update { it.copy(eligibility = eligibility) } }
+                                    .onFailure { live.update { it.copy(eligibility = null) } }
+                            }
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    live.update { it.copy(eligibility = null) }
                 }
             }
         }

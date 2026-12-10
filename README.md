@@ -9,7 +9,8 @@ v1.2.0 sharpened the faucet success rate; v1.3.0 makes every flow native and
 in-app; v1.3.1 adopts the faucet's new asynchronous claim protocol and
 refreshes the campaign knowledge base; v1.3.2 adds the manual wallet switcher
 picker on the wallet hub; v1.3.3 ships a second full official-sources sweep of
-the bundled knowledge base.
+the bundled knowledge base; v1.3.4 puts the starter/refill prediction chip on
+the active-wallet card.
 
 The FLOP public testnet has been live since 24 November 2026. The voucher
 campaign is running: the faucet's live reward guidance (published with every
@@ -47,7 +48,11 @@ never promises rewards and never breaks the anti-sybil rules.
   server never counts refused attempts) — plus combined retry scheduling that
   merges `Retry-After`, `nextEligibleAt`, pool/daily-cap `nextFreeAt` and IP
   cooldown into one deterministic, jittered one-shot, and a fast reconcile
-  pass 5 minutes after any Unknown outcome.
+  pass 5 minutes after any Unknown outcome. v1.3.4 surfaces that engine's
+  starter/refill prediction on the active-wallet card — a mode chip naming the
+  grant kind the next claim would draw from plus the honest reason (blocker or
+  expectation), recomputed on every wallet switch, claim outcome and balance
+  refresh; still a local estimate — the faucet server makes the final call.
 - **Airdrop participation center** — campaigns with phase badges (unscored /
   scored / completed), a personalized checklist over the bundled task catalog
   (Setup/Daily/Advanced/Safety), announcements detected from the official docs
@@ -73,6 +78,21 @@ never promises rewards and never breaks the anti-sybil rules.
 - **Encrypted backup** — explicit, passphrase-protected multi-wallet export
   (passphrase → PBKDF2 → AES-GCM over JSON with encrypted seeds) with
   validated import.
+
+## What's new in v1.3.4
+
+**Starter/refill prediction chip.** The active-wallet card now answers "which
+grant would my next claim be?" before you open the review card: a chip
+predicting `starter` (first claim for the wallet) or `refill` (previous grant
+spent on inference) with the one-line reason underneath — the blocker verbatim
+when the local nine-rule engine says the claim would be refused (e.g. the ≥ 0.5
+FLOP inference-spend gate), or the honest expectation when it would go
+through. The prediction follows the active wallet: it recomputes on manual
+wallet switches, after every claim outcome and after every balance refresh —
+the same estimate the review card and auto-claim gate already use, never a
+promise; the faucet server keeps the final word. Covered by two new Robolectric
+screen tests (starter prediction on a fresh wallet, refill + spend-gate
+reason) and a ViewModel test that the prediction follows wallet switches.
 
 ## What's new in v1.3.3
 

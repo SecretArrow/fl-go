@@ -43,6 +43,7 @@ import com.secretarrow.flgo.testing.FakeWalletRepository
 import com.secretarrow.flgo.testing.HiltTestActivity
 import com.secretarrow.flgo.testing.RecordingNav
 import com.secretarrow.flgo.testing.testAccount
+import com.secretarrow.flgo.testing.testClaimEligibility
 import com.secretarrow.flgo.testing.testFaucetStatusSnapshot
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -228,6 +229,65 @@ class WalletScreenTest {
         waitForText("No wallets match")
         assertTrue(
             composeRule.onAllNodesWithText("No wallets match", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun walletScreen_modeChipPredictsStarterForAFreshWallet() {
+        // The default fake eligibility is a ready starter (fresh wallet) prediction.
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        // The chip renders under the readiness chip on the active-wallet card.
+        composeRule
+            .onNodeWithTag("wallet_list")
+            .performScrollToNode(hasTestTag("claim_mode_chip"))
+        waitForText("Predicted: starter grant")
+        assertTrue(
+            composeRule
+                .onAllNodesWithText("Predicted: starter grant", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        // The honest expectation line under the chip.
+        waitForText("Starter grant expected")
+        assertTrue(
+            composeRule
+                .onAllNodesWithText("Starter grant expected — first claim for this wallet.", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun walletScreen_modeChipShowsRefillWithTheBlockerReason() {
+        // Refill prediction that is currently blocked by the spend gate.
+        fakeFaucet.eligibilityResult =
+            testClaimEligibility(
+                eligible = false,
+                reason = "Refill requires spending about 0.5 FLOP of test FLOP on inference first",
+                expectedKind = "refill",
+            )
+        composeRule.setContent { FlTheme { WalletScreen(nav) } }
+
+        waitForText("Main wallet")
+        composeRule
+            .onNodeWithTag("wallet_list")
+            .performScrollToNode(hasTestTag("claim_mode_chip"))
+        waitForText("Predicted: refill grant")
+        assertTrue(
+            composeRule
+                .onAllNodesWithText("Predicted: refill grant", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        // The reason line names the blocker verbatim — the honest local estimate.
+        waitForText("Refill requires spending about 0.5 FLOP")
+        assertTrue(
+            composeRule
+                .onAllNodesWithText("Refill requires spending about 0.5 FLOP", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
         )
     }
 

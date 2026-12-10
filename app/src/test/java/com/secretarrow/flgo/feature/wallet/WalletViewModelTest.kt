@@ -408,6 +408,39 @@ class WalletViewModelTest {
             assertTrue(settledContent(vm).autoClaimEnabled)
         }
 
+    @Test
+    fun `claim prediction tracks the active wallet and switches with it`() =
+        runTest {
+            walletRepo.accountsFlow.value =
+                listOf(
+                    testAccount(id = "acc-1", name = "First"),
+                    testAccount(id = "acc-2", name = "Second"),
+                )
+            walletRepo.activeIdFlow.value = "acc-1"
+            faucetRepo.eligibilityResult = testClaimEligibility(eligible = true, expectedKind = "starter")
+            val vm = WalletViewModel(walletRepo, faucetRepo, settingsRepo)
+
+            advanceUntilIdle()
+            val starter = settledContent(vm)
+            assertEquals("starter", starter.claimPrediction?.expectedKind)
+            assertEquals(true, starter.claimPrediction?.eligible)
+
+            // Switching the active wallet recomputes the prediction for the new one.
+            faucetRepo.eligibilityResult =
+                testClaimEligibility(
+                    eligible = false,
+                    reason = "Refill requires spending about 0.5 FLOP of test FLOP on inference first",
+                    expectedKind = "refill",
+                )
+            vm.setActive("acc-2")
+            advanceUntilIdle()
+            val refill = settledContent(vm)
+            assertEquals("acc-2", refill.activeAccount?.id)
+            assertEquals("refill", refill.claimPrediction?.expectedKind)
+            assertEquals(false, refill.claimPrediction?.eligible)
+            assertTrue(faucetRepo.eligibilityCalls.contains("acc-2"))
+        }
+
     private fun setupActiveWallet() {
         val account: WalletAccount = testAccount(id = "acc-1", address = TEST_ADDRESS)
         walletRepo.accountsFlow.value = listOf(account)

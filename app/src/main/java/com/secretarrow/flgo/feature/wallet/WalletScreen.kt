@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.secretarrow.flgo.core.data.model.ClaimEligibility
 import com.secretarrow.flgo.core.data.model.FaucetClaimState
 import com.secretarrow.flgo.core.data.model.FaucetStatusSnapshot
 import com.secretarrow.flgo.core.data.model.WalletAccount
@@ -81,6 +82,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 private const val EXPLORER_URL = "https://testnet.flopscan.io"
+
+/** Eligibility engine kind for a claim after the first grant (FaucetRepositoryImpl wording). */
+private const val MODE_REFILL = "refill"
 
 /** Explorer page of one account (granted faucet transfers show up there too). */
 private fun explorerAccountUrl(address: String): String = "$EXPLORER_URL/account/$address"
@@ -186,6 +190,7 @@ private fun WalletContent(
                 ActiveWalletCard(
                     account = active,
                     nowMs = nowMs,
+                    claimPrediction = state.claimPrediction,
                     switcher =
                         WalletSwitcherState(
                             accounts = state.accounts,
@@ -411,6 +416,7 @@ private fun WalletSearchField(
 private fun ActiveWalletCard(
     account: WalletAccount,
     nowMs: Long,
+    claimPrediction: ClaimEligibility?,
     switcher: WalletSwitcherState,
     onCopyAddress: (String) -> Unit,
     onClaim: () -> Unit,
@@ -455,6 +461,7 @@ private fun ActiveWalletCard(
             }
         }
         ClaimStateChip(claimState = account.claimState, nowMs = nowMs)
+        ClaimModeChip(prediction = claimPrediction)
         FlOutlinedButton(
             text = "Claim faucet grant",
             onClick = onClaim,
@@ -496,6 +503,49 @@ private fun ClaimStateChip(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }
+
+/**
+ * Starter/refill prediction chip for the ACTIVE wallet's next claim — a local
+ * estimate from the nine-rule engine, never a promise: the faucet server
+ * makes the final call. Rendered only once a prediction exists; the reason
+ * line names the honest blocker (or the expectation) underneath.
+ */
+@Composable
+private fun ClaimModeChip(prediction: ClaimEligibility?) {
+    if (prediction == null) return // Nothing computed yet — the readiness chip above stays the only signal.
+    val color = MaterialTheme.colorScheme.primary
+    val label =
+        when (prediction.expectedKind) {
+            MODE_REFILL -> "Predicted: refill grant"
+            else -> "Predicted: starter grant"
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            modifier =
+                Modifier
+                    .testTag("claim_mode_chip")
+                    .background(color.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                    .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        Text(
+            text = modeReason(prediction),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The honest one-line reason under the mode chip: the blocker when ineligible, else the expectation. */
+private fun modeReason(prediction: ClaimEligibility): String =
+    when {
+        !prediction.eligible -> prediction.reason
+        prediction.expectedKind == MODE_REFILL -> "Refill expected — the previous grant appears spent on inference."
+        else -> "Starter grant expected — first claim for this wallet."
+    }
 
 /** Expandable faucet section: pools, caps, cooldown and the claim entry point. */
 @Composable
